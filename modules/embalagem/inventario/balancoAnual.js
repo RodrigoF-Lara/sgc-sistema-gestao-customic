@@ -453,6 +453,7 @@ document.addEventListener("DOMContentLoaded", async function () {
             <p>${sujo
                 ? "Há alteração ainda não salva. Salve para gerar ou atualizar o ID da etiqueta."
                 : "Contagem salva. O saldo de " + esc(anoVivo) + " não mudou." + (positivas.length ? " O lote de " + esc(balanco ? balanco.ANO : "") + " já tem ID." : "")}</p>
+            <p>Salvar grava as ${itens.length.toLocaleString("pt-BR")} linhas desta tela. Se esse número estiver menor do que a contagem já feita, não salve: recarregue a página.</p>
             <p>${podeSubir ? "Seu cargo pode virar o ano." : "A virada do ano fica só com o administrador."}</p>`;
     }
 
@@ -588,7 +589,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         lerGrade();
         relatorioBtn.disabled = true;
         try {
-            await salvar();
+            if (!(await salvar())) return;
             mostrar("Montando o comparativo. O estoque não será alterado.", "info");
             const data = await api("POST", { acao: "comparar", id: balanco.ID, usuario: usuario() });
             mostrarComparacao(data);
@@ -662,30 +663,76 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     }
 
-    async function salvar() {
-        if (!balanco) return;
-        lerGrade();
-        mostrar("Salvando contagem...", "info");
-        const data = await api("POST", {
-            acao: "salvar",
-            id: balanco.ID,
-            usuario: usuario(),
-            itens: payloadItens()
-        });
-        aplicarBalanco(data.balanco);
-        const reservados = (data.balanco.itens || []).filter((item) => item.ID_LOTE).length;
-        const semLote = (data.balanco.itens || []).filter((item) => Number(item.QUANTIDADE) > 0 && !item.ID_LOTE).length;
-        const avisoSem = semLote ? " " + semLote.toLocaleString("pt-BR") + " linhas com quantidade ficaram sem ID." : "";
-        mostrar(
-            "Contagem salva. " + reservados.toLocaleString("pt-BR") + " lotes de " + data.balanco.ANO +
-            " já têm ID. O saldo de " + anoVivo + " não mudou." + avisoSem,
-            semLote ? "info" : "success"
+    let salvando = false;
+
+    function textoExclusao(data) {
+        const total = Number(data.totalExclusoes || (data.exclusoes || []).length);
+        const linhas = (data.exclusoes || []).map((linha) =>
+            "#" + linha.idLote + "  " + linha.codigo + "  " + (linha.endereco || "—") + "  qtd " + fmtQtd(linha.quantidade)
         );
+        const resto = total > linhas.length
+            ? "\n… e mais " + (total - linhas.length).toLocaleString("pt-BR")
+            : "";
+        return total.toLocaleString("pt-BR") + " linhas com etiqueta não estão nesta tela.\n\n"
+            + "Se você confirmar, elas saem do balanço. A etiqueta deixa de valer na lista, mas a linha fica em Recuperar até a virada do ano.\n\n"
+            + linhas.join("\n")
+            + resto
+            + "\n\nConfirma tirar essas linhas? Cancele se a intenção era só importar, ou se esta aba foi aberta antes do último salvamento.";
+    }
+
+    async function salvar() {
+        if (!balanco || salvando) return false;
+        salvando = true;
+        let confirmarExclusao = false;
+        try {
+            lerGrade();
+            mostrar("Salvando contagem...", "info");
+            for (;;) {
+                try {
+                    const data = await api("POST", {
+                        acao: "salvar",
+                        id: balanco.ID,
+                        versao: Number(balanco.VERSAO),
+                        usuario: usuario(),
+                        confirmarExclusao,
+                        itens: payloadItens()
+                    });
+                    aplicarBalanco(data.balanco);
+                    const reservados = (data.balanco.itens || []).filter((item) => item.ID_LOTE).length;
+                    const semLote = (data.balanco.itens || []).filter((item) => Number(item.QUANTIDADE) > 0 && !item.ID_LOTE).length;
+                    const avisoSem = semLote ? " " + semLote.toLocaleString("pt-BR") + " linhas com quantidade ficaram sem ID." : "";
+                    mostrar(
+                        "Contagem salva. " + reservados.toLocaleString("pt-BR") + " lotes de " + data.balanco.ANO +
+                        " já têm ID. O saldo de " + anoVivo + " não mudou." + avisoSem,
+                        semLote ? "info" : "success"
+                    );
+                    return true;
+                } catch (err) {
+                    if (err.data && err.data.precisaRecarregar) {
+                        mostrar(err.message, "error");
+                        return false;
+                    }
+                    if (err.data && err.data.precisaConfirmar && !confirmarExclusao) {
+                        if (!window.confirm(textoExclusao(err.data))) {
+                            mostrar("Salvamento cancelado. Nenhuma linha saiu do balanço.", "info");
+                            return false;
+                        }
+                        confirmarExclusao = true;
+                        mostrar("Salvando contagem...", "info");
+                        continue;
+                    }
+                    mostrar(err.message, "error");
+                    return false;
+                }
+            }
+        } finally {
+            salvando = false;
+        }
     }
 
     async function revisar(acao) {
         try {
-            await salvar();
+            if (!(await salvar())) return;
             mostrar(acao === "simular" ? "Simulando..." : "Revisando...", "info");
             const data = await api("POST", { acao, id: balanco.ID, usuario: usuario() });
             mostrarAnalise(data, acao === "simular" ? "Simulação" : "Revisão");
@@ -702,7 +749,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         const ano = balanco.ANO;
         subirBtn.disabled = true;
         try {
-            await salvar();
+            if (!(await salvar())) return;
             mostrar("Montando o comparativo antes da virada. O saldo do ano vivo ainda não muda.", "info");
             const comp = await api("POST", { acao: "comparar", id: balanco.ID, usuario: usuario() });
             mostrarComparacao(comp);
@@ -773,8 +820,9 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
         lerGrade();
         if (itens.length && !window.confirm(
-            "Acrescentar " + novo.length.toLocaleString("pt-BR") + " linhas à contagem?\n\nAs " +
-            itens.length.toLocaleString("pt-BR") + " linhas que já estão na tela continuam. Nada é apagado."
+            "Acrescentar " + novo.length.toLocaleString("pt-BR") + " linhas nesta tela?\n\nAs " +
+            itens.length.toLocaleString("pt-BR") + " linhas que já estão nesta tela continuam.\n\n" +
+            "O Salvar grava esta tela inteira. Se a aba foi aberta antes de outro salvamento, recarregue a página antes de importar."
         )) return;
         itens = itens.concat(novo);
         sujo = true;
@@ -846,13 +894,62 @@ document.addEventListener("DOMContentLoaded", async function () {
         verVirada(btn.dataset.virada).catch((err) => mostrar(err.message, "error"));
     });
     subirBtn.addEventListener("click", subir);
+    function htmlRetiradas(lista) {
+        const painel = document.getElementById("painelRetiradas");
+        if (!painel) return;
+        painel.style.display = "block";
+        if (!lista.length) {
+            painel.innerHTML = "<p>Nenhuma linha retirada desde a proteção nova. O que saiu antes disso não ficou guardado.</p>";
+            return;
+        }
+        painel.innerHTML = `<p><strong>${lista.length.toLocaleString("pt-BR")}</strong> linhas saíram da contagem e podem voltar. Se a etiqueta antiga ainda existir, ela volta com o mesmo ID. Devolver recarrega o balanço salvo.</p>
+            <button type="button" id="restaurarBtn" class="btn-secundario">Devolver estas linhas</button>
+            <ul>${lista.slice(0, 30).map((linha) => `<li>#${esc(linha.ID_LOTE || "—")} ${esc(linha.CODIGO)} · ${esc(linha.ENDERECO || "—")} · qtd ${esc(fmtQtd(linha.QUANTIDADE))}</li>`).join("")}</ul>`
+            + (lista.length > 30 ? "<p>Há mais linhas guardadas. As primeiras 100 podem ser devolvidas juntas.</p>" : "");
+        const botao = document.getElementById("restaurarBtn");
+        if (botao) botao.addEventListener("click", () => {
+            restaurarRetiradas(lista.map((linha) => linha.ID)).catch((err) => mostrar(err.message, "error"));
+        });
+    }
+
+    async function verRetiradas() {
+        if (!balanco) return;
+        mostrar("Buscando linhas retiradas...", "info");
+        const data = await api("POST", { acao: "retiradas", id: balanco.ID, usuario: usuario() });
+        htmlRetiradas(data.retiradas || []);
+        mostrar((data.retiradas || []).length
+            ? "Linhas retiradas listadas abaixo da contagem."
+            : "Nenhuma linha retirada desde a proteção nova.", "info");
+    }
+
+    async function restaurarRetiradas(ids) {
+        if (!balanco || !ids.length) return;
+        if (sujo && !window.confirm("Há alteração não salva nesta tela. Devolver as linhas recarrega o balanço e descarta o que não foi salvo. Continuar?")) return;
+        mostrar("Devolvendo linhas...", "info");
+        const data = await api("POST", {
+            acao: "restaurar",
+            id: balanco.ID,
+            versao: Number(balanco.VERSAO),
+            ids,
+            usuario: usuario()
+        });
+        aplicarBalanco(data.balanco);
+        await verRetiradas();
+        mostrar(data.message, "success");
+    }
+
     document.getElementById("limparBtn").addEventListener("click", () => {
         lerGrade();
         if (!itens.length) return;
-        if (!window.confirm("Limpar as linhas desta tela? Salve depois para gravar a lista vazia.")) return;
+        if (!window.confirm(
+            "Esvaziar só esta tela?\n\nO balanço no servidor não muda agora. Se você salvar com a tela vazia, o site pede confirmação antes de tirar as etiquetas."
+        )) return;
         itens = [];
         sujo = true;
         render();
+    });
+    document.getElementById("recuperarBtn").addEventListener("click", () => {
+        verRetiradas().catch((err) => mostrar(err.message, "error"));
     });
     document.getElementById("modeloBtn").addEventListener("click", modelo);
     document.getElementById("exportarBtn").addEventListener("click", exportar);

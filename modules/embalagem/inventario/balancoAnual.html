@@ -93,6 +93,9 @@
                 <button id="limparBtn" class="btn-secundario" type="button">
                   <i class="fa-solid fa-eraser"></i> Limpar
                 </button>
+                <button id="recuperarBtn" class="btn-secundario" type="button" title="Devolve linhas que saíram da contagem depois da proteção">
+                  <i class="fa-solid fa-rotate-left"></i> Recuperar
+                </button>
               </div>
             </div>
 
@@ -143,9 +146,10 @@
               Endereço com saldo que não entrar na contagem não passa para o ano novo.
               Quantidade com decimal usa vírgula, como em 1.234,5.
               Ao salvar, cada linha com quantidade vira um lote do ano novo, com ID para a etiqueta. O mesmo código pode ter várias linhas no mesmo endereço. O saldo do ano vivo só muda na virada.
-              Marque as linhas e use Etiquetas para imprimir o lote. Importar acrescenta a planilha à contagem e já deixa as linhas novas marcadas. O pallet anterior continua. Limpar esvazia a tela. O quadro do cabeçalho marca as linhas que estão aparecendo.
+              Marque as linhas e use Etiquetas para imprimir o lote. Importar acrescenta a planilha às linhas desta tela e já deixa as linhas novas marcadas. O Salvar grava esta tela. Uma aba aberta antes de outro salvamento não grava por cima: o site pede para recarregar. Linha com etiqueta só sai com confirmação e fica em Recuperar até a virada do ano. Limpar esvazia a tela, não o balanço. O quadro do cabeçalho marca as linhas que estão aparecendo.
               Zero não vira lote, mas entra na diferença do código.
             </p>
+            <div id="painelRetiradas" style="display: none; margin-top: 12px;"></div>
           </div>
 
           <div class="card" id="painelAnalise" style="display: none;">
