@@ -107,9 +107,17 @@ document.addEventListener("DOMContentLoaded", async function () {
             headers: authHeaders(),
             body: body ? JSON.stringify(body) : undefined
         });
-        const data = await response.json().catch(() => ({}));
+        const texto = await response.text();
+        let data = {};
+        if (texto) {
+            try { data = JSON.parse(texto); } catch (_) { data = {}; }
+        }
         if (!response.ok) {
-            const err = new Error(data.message || "Erro no balanço.");
+            let message = data.message;
+            if (!message && (response.status === 502 || response.status === 503 || response.status === 504)) {
+                message = "O servidor demorou demais e interrompeu o balanço. Recarregue a página (F5) e tente de novo.";
+            }
+            const err = new Error(message || "Erro no balanço.");
             err.data = data;
             throw err;
         }
