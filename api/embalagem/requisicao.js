@@ -227,7 +227,29 @@ async function handleGet(req, res) {
         const result = await request.query(logQuery);
         return res.status(200).json(result.recordset);
     } else {
-        const result = await pool.request().query("SELECT H.ID_REQ, H.DT_REQUISICAO, H.HR_REQUSICAO, H.DT_NECESSIDADE, H.DT_CONCLUSAO, H.STATUS, H.PRIORIDADE, H.SOLICITANTE, (SELECT COUNT(*) FROM [dbo].[TB_REQ_ITEM] I WHERE I.ID_REQ = H.ID_REQ) AS TOTAL_ITENS FROM [dbo].[TB_REQUISICOES] H ORDER BY H.ID_REQ DESC;");
+        const result = await pool.request().query(`
+            SELECT
+                H.ID_REQ,
+                H.DT_REQUISICAO,
+                H.HR_REQUSICAO,
+                H.DT_NECESSIDADE,
+                H.DT_CONCLUSAO,
+                H.STATUS,
+                H.PRIORIDADE,
+                H.SOLICITANTE,
+                ISNULL(IT.TOTAL_ITENS, 0) AS TOTAL_ITENS,
+                IT.CODIGOS
+            FROM [dbo].[TB_REQUISICOES] H
+            LEFT JOIN (
+                SELECT
+                    I.ID_REQ,
+                    COUNT(*) AS TOTAL_ITENS,
+                    STRING_AGG(CAST(LTRIM(RTRIM(I.CODIGO)) AS NVARCHAR(MAX)), ',') AS CODIGOS
+                FROM [dbo].[TB_REQ_ITEM] I
+                GROUP BY I.ID_REQ
+            ) IT ON IT.ID_REQ = H.ID_REQ
+            ORDER BY H.ID_REQ DESC;
+        `);
         return res.status(200).json(result.recordset);
     }
 }

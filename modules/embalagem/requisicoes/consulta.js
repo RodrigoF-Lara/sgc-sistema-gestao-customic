@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // --- ELEMENTOS DE FILTRO ---
     const filterId = document.getElementById('filterId');
     const filterSolicitante = document.getElementById('filterSolicitante');
+    const filterCodigo = document.getElementById('filterCodigo');
     const filterStatus = document.getElementById('filterStatus');
     const filterPrioridade = document.getElementById('filterPrioridade');
     const filterDataNecessidade = document.getElementById('filterDataNecessidade');
@@ -480,9 +481,19 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // --- FUNÇÃO DE FILTRO ATUALIZADA ---
+    function requisicaoTemCodigo(req, termo) {
+        if (!termo) return true;
+        const codigos = String(req.CODIGOS || '')
+            .split(',')
+            .map(codigo => codigo.trim().toUpperCase())
+            .filter(Boolean);
+        return codigos.some(codigo => codigo.includes(termo));
+    }
+
     function aplicarFiltros() {
         const id = filterId.value;
         const solicitante = filterSolicitante.value.toLowerCase();
+        const codigo = (filterCodigo?.value || '').trim().toUpperCase();
         const statusFiltro = filterStatus.value;
         const prioridade = filterPrioridade.value;
         const dataNecessidade = filterDataNecessidade.value; // Formato: YYYY-MM-DD
@@ -490,6 +501,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const requisicoesFiltradas = todasRequisicoes.filter(req => {
             const matchId = !id || req.ID_REQ.toString() === id;
             const matchSolicitante = (req.SOLICITANTE || '').toLowerCase().includes(solicitante);
+            const matchCodigo = requisicaoTemCodigo(req, codigo);
             const matchPrioridade = !prioridade || (req.PRIORIDADE || 'NORMAL') === prioridade;
             const statusPadronizado = padronizarStatus(req.STATUS);
             const matchStatus = !statusFiltro || statusPadronizado === statusFiltro;
@@ -498,7 +510,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const reqDataNecessidade = req.DT_NECESSIDADE ? req.DT_NECESSIDADE.split('T')[0] : '';
             const matchData = !dataNecessidade || reqDataNecessidade === dataNecessidade;
             
-            return matchId && matchSolicitante && matchPrioridade && matchStatus && matchData;
+            return matchId && matchSolicitante && matchCodigo && matchPrioridade && matchStatus && matchData;
         });
 
         renderRequisicoes(requisicoesFiltradas);
@@ -551,6 +563,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // --- EVENT LISTENERS ATUALIZADOS ---
     filterId.addEventListener('keyup', aplicarFiltros);
     filterSolicitante.addEventListener('keyup', aplicarFiltros);
+    if (filterCodigo) filterCodigo.addEventListener('input', aplicarFiltros);
     filterStatus.addEventListener('change', aplicarFiltros);
     filterPrioridade.addEventListener('change', aplicarFiltros);
     filterDataNecessidade.addEventListener('change', aplicarFiltros);
