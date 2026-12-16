@@ -987,6 +987,7 @@ async function criarProduto(req, res, pool) {
     'CABOS',
     'MATERIAL DE ESCRITORIO',
     'MATERIAL DE LIMPEZA',
+    'ETIQUETA',
     'OUTROS'
   ];
   const tipoUpper = String(tipo).toUpperCase().trim();
