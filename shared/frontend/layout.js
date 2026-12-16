@@ -63,6 +63,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <a href="/menu.html" id="nav-menu"><i class="fa fa-home"></i> Menu Principal</a>
           <a href="/modules/embalagem/requisicoes/requisicoes.html" id="nav-requisicoes"><i class="fa fa-file-lines"></i> Requisições</a>
           <a href="/modules/embalagem/kardex/saidaRapida.html" id="nav-saida-rapida"><i class="fa fa-qrcode"></i> Saída Rápida (QR)</a>
+          <a href="/modules/embalagem/kardex/checkEtiqueta.html" id="nav-check-etiqueta"><i class="fa fa-clipboard-check"></i> CHECK Etiqueta</a>
           <a href="/modules/embalagem/kardex/estoque.html" id="nav-estoque"><i class="fa fa-archive"></i> Gerenciar Estoque</a>
           <a href="/modules/embalagem/inventario/inventarioCiclico.html" id="nav-inventario-ciclico"><i class="fa fa-clipboard-check"></i> Inventário Cíclico</a>
           <a href="/modules/embalagem/inventario/balancoAnual.html" id="nav-balanco-anual"><i class="fa fa-scale-balanced"></i> Balanço Anual</a>
@@ -101,6 +102,7 @@ function inicializarSidebar() {
     'estoque': 'nav-estoque',
     'mapaenderecos': 'nav-mapa-enderecos',
     'saidarapida': 'nav-saida-rapida',
+    'checketiqueta': 'nav-check-etiqueta',
     'status-nf': 'nav-status-nf',
     'statusnf': 'nav-status-nf',
     'lancamentonf': 'nav-lancamento-nf',

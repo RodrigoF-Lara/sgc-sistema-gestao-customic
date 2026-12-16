@@ -144,6 +144,68 @@ export default async function handler(req, res) {
         return res.status(200).json({ lote: result.recordset[0] });
       }
 
+      // Conferência da etiqueta: diz se a baixa daquele QR já foi feita.
+      if (action === 'checkEtiqueta' && req.query.id) {
+        const idLote = parseInt(req.query.id, 10);
+        if (!Number.isInteger(idLote) || idLote <= 0) {
+          return res.status(400).json({ message: 'ID da etiqueta inválido.' });
+        }
+        const achou = await pool.request()
+          .input('ID', sql.Int, idLote)
+          .query(`
+            SELECT TOP 1
+              k.ID,
+              k.CODIGO,
+              k.ARMAZEM,
+              k.ENDERECO,
+              k.QNT AS TAM_LOTE,
+              k.SALDO,
+              k.QNT_SAIDA,
+              k.USUARIO_SAIDA,
+              k.DT_SAIDA,
+              k.HR_SAIDA,
+              k.KARDEX,
+              k.D_E_L_E_T_,
+              cp.DESCRICAO
+            FROM [dbo].[KARDEX_LOTE] k
+            LEFT JOIN [dbo].[CAD_PROD] cp ON cp.CODIGO = k.CODIGO
+            WHERE k.ID = @ID
+          `);
+        if (achou.recordset.length === 0) {
+          return res.status(200).json({ status: 'nao_encontrada', ano, lote: null });
+        }
+        const row = achou.recordset[0];
+        const saldo = Number(row.SALDO) || 0;
+        const qntSaida = Number(row.QNT_SAIDA) || 0;
+        const apagado = String(row.D_E_L_E_T_ || '').trim() === '*';
+        let status = 'pendente';
+        if (apagado) status = 'cancelada';
+        else if (saldo <= 0) status = 'baixada';
+        else if (qntSaida > 0) status = 'parcial';
+        const dt = row.DT_SAIDA ? new Date(row.DT_SAIDA) : null;
+        const dataSaida = dt && !Number.isNaN(dt.getTime())
+          ? dt.toISOString().slice(0, 10).split('-').reverse().join('/')
+          : '';
+        return res.status(200).json({
+          status,
+          ano,
+          lote: {
+            id: row.ID,
+            codigo: row.CODIGO,
+            descricao: row.DESCRICAO || '',
+            armazem: row.ARMAZEM || '',
+            endereco: row.ENDERECO || '',
+            tamLote: Number(row.TAM_LOTE) || 0,
+            saldo,
+            qntSaida,
+            usuarioSaida: String(row.USUARIO_SAIDA || '').trim(),
+            dataSaida,
+            horaSaida: String(row.HR_SAIDA || '').trim(),
+            kardex: Number(row.KARDEX) || null,
+          },
+        });
+      }
+
       // Nova ação para buscar saldo individual por lote
       if (action === 'saldoPorLote' && codigo) {
         const result = await pool.request()

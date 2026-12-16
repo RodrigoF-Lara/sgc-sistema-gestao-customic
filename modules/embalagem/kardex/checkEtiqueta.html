@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#1976d2" />
+    <title>CHECK Etiqueta - SGC Customic</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+    <script src="https://unpkg.com/html5-qrcode" defer></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+            background: #f0f2f5;
+            color: #222;
+            min-height: 100vh;
+            padding-bottom: 30px;
+        }
+        .topbar {
+            background: linear-gradient(135deg, #1976d2, #1565c0);
+            color: white;
+            padding: 14px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .topbar h1 { font-size: 17px; font-weight: 600; }
+        .topbar .user { font-size: 12px; opacity: 0.9; }
+        .topbar .voltar { color: white; text-decoration: none; font-size: 18px; padding: 4px 10px; }
+        .container { padding: 16px; max-width: 600px; margin: 0 auto; }
+        .card {
+            background: white; border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            padding: 16px; margin-bottom: 16px;
+        }
+        .btn {
+            display: block; width: 100%;
+            padding: 16px; font-size: 17px; font-weight: bold;
+            border: none; border-radius: 10px; cursor: pointer;
+            color: white; transition: opacity .15s;
+        }
+        .btn:active { opacity: 0.8; }
+        .btn-primary { background: linear-gradient(135deg, #1976d2, #1565c0); }
+        .btn-outline { background: white; color: #1976d2; border: 2px solid #1976d2; }
+        .btn + .btn { margin-top: 10px; }
+        #reader { width: 100%; border-radius: 10px; overflow: hidden; }
+        #reader video { border-radius: 10px; }
+        .titulo-secao {
+            font-size: 14px; color: #666;
+            text-transform: uppercase; letter-spacing: 1px;
+            margin-bottom: 8px; font-weight: 600;
+        }
+        .scan-hint { text-align: center; color: #555; font-size: 13px; margin-top: 8px; }
+        #loginBox input {
+            width: 100%; padding: 12px; font-size: 15px;
+            border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px;
+        }
+        .selo {
+            border-radius: 12px;
+            padding: 22px 16px;
+            text-align: center;
+            color: white;
+            margin-bottom: 16px;
+        }
+        .selo h2 { font-size: 28px; line-height: 1.15; }
+        .selo p { margin-top: 8px; font-size: 16px; font-weight: 600; }
+        .selo-ok { background: linear-gradient(135deg, #2e7d32, #1b5e20); }
+        .selo-nao { background: linear-gradient(135deg, #c62828, #b71c1c); }
+        .info-row {
+            display: flex; justify-content: space-between; gap: 12px;
+            padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px;
+        }
+        .info-row:last-child { border-bottom: none; }
+        .info-label { color: #666; font-weight: 600; }
+        .info-value { color: #111; font-weight: 700; text-align: right; }
+        .descricao-produto { font-size: 18px; font-weight: bold; color: #111; margin: 6px 0; }
+        .codigo-produto { font-size: 14px; color: #666; }
+        .contagem {
+            display: flex; gap: 8px; margin-bottom: 16px;
+        }
+        .contagem div {
+            flex: 1; background: white; border-radius: 10px;
+            padding: 10px; text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .contagem strong { display: block; font-size: 22px; }
+        .contagem span { font-size: 12px; color: #666; font-weight: 700; }
+        .contagem .ok strong { color: #2e7d32; }
+        .contagem .nao strong { color: #c62828; }
+        .problema {
+            padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px;
+        }
+        .problema:last-child { border-bottom: none; }
+        .problema b { color: #c62828; }
+        .link-limpo {
+            display: block; width: 100%; margin-top: 8px;
+            background: none; border: none; color: #777;
+            font-size: 13px; cursor: pointer; text-decoration: underline;
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.04); }
+        }
+        .pulse { animation: pulse 1.2s infinite; }
+    </style>
+</head>
+<body>
+    <div class="topbar">
+        <a href="/menu.html" class="voltar" title="Voltar"><i class="fa fa-arrow-left"></i></a>
+        <h1><i class="fa fa-clipboard-check"></i> CHECK</h1>
+        <span class="user" id="userBadge">—</span>
+    </div>
+
+    <div class="container">
+        <div id="loginBox" class="card" style="display:none;">
+            <div class="titulo-secao">Faça login para continuar</div>
+            <input type="text" id="inpUsuario" placeholder="Usuário" autocomplete="username" />
+            <input type="password" id="inpSenha" placeholder="Senha" autocomplete="current-password" />
+            <button class="btn btn-primary" id="btnLogin">
+                <i class="fa fa-sign-in-alt"></i> Entrar
+            </button>
+            <div id="loginMsg" class="scan-hint" style="color:#c62828;"></div>
+        </div>
+
+        <div id="telaInicial" style="display:none;">
+            <div class="card">
+                <div class="titulo-secao">Bem-vindo</div>
+                <div style="font-size:18px; font-weight:bold; margin-top:6px;" id="nomeUsuario">—</div>
+                <div class="scan-hint" style="margin-top:10px;">Aponte a câmera para o QR code da etiqueta para ver se a baixa já foi feita.</div>
+            </div>
+            <div class="contagem" id="contagemInicial" hidden>
+                <div class="ok"><strong id="iniOk">0</strong><span>Com baixa</span></div>
+                <div class="nao"><strong id="iniNao">0</strong><span>Sem baixa</span></div>
+            </div>
+            <button class="btn btn-primary pulse" id="btnIniciarScan">
+                <i class="fa fa-camera"></i> Ler QR Code
+            </button>
+            <button class="btn btn-outline" id="btnDigitarId" style="margin-top:10px;">
+                <i class="fa fa-keyboard"></i> Digitar ID manualmente
+            </button>
+        </div>
+
+        <div id="telaScanner" style="display:none;">
+            <div class="card">
+                <div id="reader"></div>
+                <div class="scan-hint">Posicione o QR code dentro do quadro</div>
+            </div>
+            <button class="btn btn-outline" id="btnCancelarScan" style="background:#c62828; color:white; border:none;">
+                <i class="fa fa-times"></i> Cancelar
+            </button>
+        </div>
+
+        <div id="telaResultado" style="display:none;">
+            <div class="selo" id="selo">
+                <h2 id="seloTitulo">—</h2>
+                <p id="seloTexto"></p>
+            </div>
+            <div class="card" id="cardDetalhe">
+                <div class="titulo-secao">Etiqueta</div>
+                <div class="descricao-produto" id="detDescricao">—</div>
+                <div class="codigo-produto">Código: <strong id="detCodigo">—</strong> · ID: <strong id="detId">—</strong></div>
+                <div style="height:8px;"></div>
+                <div id="detLinhas"></div>
+            </div>
+            <div class="contagem">
+                <div class="ok"><strong id="resOk">0</strong><span>Com baixa</span></div>
+                <div class="nao"><strong id="resNao">0</strong><span>Sem baixa</span></div>
+            </div>
+            <div class="card" id="cardProblemas" hidden>
+                <div class="titulo-secao">Sem baixa nesta conferência</div>
+                <div id="listaProblemas"></div>
+            </div>
+            <button class="btn btn-primary pulse" id="btnLerOutro">
+                <i class="fa fa-camera"></i> Ler outro QR
+            </button>
+            <button class="btn btn-outline" id="btnDigitarDeNovo">
+                <i class="fa fa-keyboard"></i> Digitar ID manualmente
+            </button>
+            <button class="link-limpo" id="btnLimpar" type="button">Limpar esta conferência</button>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const SESSAO = "checkEtiquetaSessao";
+        let usuario = localStorage.getItem("userName") || "";
+        let scanner = null;
+        let lendo = false;
+
+        const $ = (id) => document.getElementById(id);
+
+        function show(telaId) {
+            ["loginBox", "telaInicial", "telaScanner", "telaResultado"].forEach((t) => {
+                const el = $(t);
+                if (el) el.style.display = "none";
+            });
+            const alvo = $(telaId);
+            if (alvo) alvo.style.display = "block";
+        }
+
+        function init() {
+            const nivel = localStorage.getItem("userLevel");
+            if (!usuario || !nivel) {
+                usuario = "";
+                show("loginBox");
+            } else {
+                $("userBadge").textContent = usuario;
+                $("nomeUsuario").textContent = usuario;
+                pintarContagem();
+                show("telaInicial");
+            }
+        }
+
+        function lerSessao() {
+            try {
+                const lista = JSON.parse(sessionStorage.getItem(SESSAO) || "[]");
+                return Array.isArray(lista) ? lista : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function guardarSessao(lista) {
+            sessionStorage.setItem(SESSAO, JSON.stringify(lista.slice(0, 80)));
+        }
+
+        function pintarContagem() {
+            const lista = lerSessao();
+            const ok = lista.filter((item) => item.ok).length;
+            const nao = lista.length - ok;
+            ["iniOk", "resOk"].forEach((id) => { $(id).textContent = String(ok); });
+            ["iniNao", "resNao"].forEach((id) => { $(id).textContent = String(nao); });
+            $("contagemInicial").hidden = lista.length === 0;
+            const problemas = lista.filter((item) => !item.ok);
+            const card = $("cardProblemas");
+            card.hidden = problemas.length === 0;
+            $("listaProblemas").innerHTML = problemas.map((item) => (
+                `<div class="problema"><b>${esc(item.titulo)}</b><br>${esc(item.resumo)}</div>`
+            )).join("");
+        }
+
+        function esc(valor) {
+            return String(valor ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+        }
+
+        function qtd(valor) {
+            const n = Number(valor) || 0;
+            return Number.isInteger(n) ? String(n) : n.toLocaleString("pt-BR");
+        }
+
+        function tocar(ok) {
+            try {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (!Ctx) return;
+                const ctx = new Ctx();
+                const osc = ctx.createOscillator();
+                const ganho = ctx.createGain();
+                osc.connect(ganho);
+                ganho.connect(ctx.destination);
+                osc.frequency.value = ok ? 880 : 196;
+                ganho.gain.value = 0.07;
+                osc.start();
+                setTimeout(() => {
+                    osc.stop();
+                    ctx.close();
+                }, ok ? 140 : 420);
+            } catch (_) { /* o aviso visual segue mesmo sem som */ }
+            if (!ok && navigator.vibrate) navigator.vibrate([180, 70, 180]);
+        }
+
+        $("btnLogin").addEventListener("click", async () => {
+            const u = $("inpUsuario").value.trim();
+            const p = $("inpSenha").value;
+            const msg = $("loginMsg");
+            if (!u || !p) { msg.textContent = "Preencha usuário e senha."; return; }
+            msg.textContent = "Verificando...";
+            try {
+                const res = await fetch("/api/shared/auth", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ usuario: u, pw: p }),
+                });
+                const data = await res.json();
+                if (res.ok && data.usuario) {
+                    usuario = `${data.usuario.F_NAME} ${data.usuario.L_NAME}`;
+                    let nivel = String(data.usuario.NIVEL ?? "").trim();
+                    const legados = { "1": "adm", "2": "gerente_estoque", "3": "assistente_estoque", "4": "auxiliar_estoque" };
+                    if (legados[nivel]) nivel = legados[nivel];
+                    localStorage.setItem("userName", usuario);
+                    localStorage.setItem("userLevel", nivel.toLowerCase());
+                    localStorage.setItem("userCode", data.usuario.USUARIO);
+                    if (data.usuario.SETOR) localStorage.setItem("userSetor", data.usuario.SETOR);
+                    localStorage.setItem("loginTime", new Date().toLocaleString("pt-BR"));
+                    msg.textContent = "";
+                    init();
+                } else {
+                    msg.textContent = data.message || "Usuário ou senha inválidos.";
+                }
+            } catch (_) {
+                msg.textContent = "Erro de conexão.";
+            }
+        });
+
+        $("btnIniciarScan").addEventListener("click", iniciarScanner);
+        $("btnLerOutro").addEventListener("click", iniciarScanner);
+        $("btnCancelarScan").addEventListener("click", () => pararScanner().then(() => show("telaInicial")));
+        $("btnDigitarId").addEventListener("click", pedirId);
+        $("btnDigitarDeNovo").addEventListener("click", pedirId);
+        $("btnLimpar").addEventListener("click", () => {
+            sessionStorage.removeItem(SESSAO);
+            pintarContagem();
+            show("telaInicial");
+        });
+
+        function pedirId() {
+            const id = prompt("Digite o ID da etiqueta (ex: 21078):");
+            if (id && /^\d+$/.test(id.trim())) processarConteudoQR("ID: " + id.trim());
+            else if (id) alert("ID inválido. Deve ser apenas números.");
+        }
+
+        async function iniciarScanner() {
+            if (typeof Html5Qrcode === "undefined") {
+                alert("Biblioteca de leitura ainda carregando, tente novamente em 2s.");
+                return;
+            }
+            show("telaScanner");
+            scanner = new Html5Qrcode("reader");
+            try {
+                await scanner.start(
+                    { facingMode: "environment" },
+                    { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1 },
+                    onScanSuccess,
+                    () => {}
+                );
+            } catch (err) {
+                console.error("Erro ao iniciar câmera:", err);
+                alert("Não foi possível acessar a câmera. Verifique as permissões.");
+                show("telaInicial");
+            }
+        }
+
+        async function pararScanner() {
+            if (!scanner) return;
+            try { await scanner.stop(); } catch (_) {}
+            try { scanner.clear(); } catch (_) {}
+            scanner = null;
+        }
+
+        async function onScanSuccess(texto) {
+            if (lendo) return;
+            lendo = true;
+            await pararScanner();
+            try { await processarConteudoQR(texto); }
+            finally { lendo = false; }
+        }
+
+        function idDoQr(texto) {
+            const marcado = String(texto || "").match(/ID[:\s]*(\d+)/i);
+            if (marcado) return marcado[1];
+            const numero = String(texto || "").match(/(\d{2,})/);
+            return numero ? numero[1] : "";
+        }
+
+        async function processarConteudoQR(texto) {
+            const idLote = idDoQr(texto);
+            if (!idLote) {
+                mostrar("nao_encontrada", null, "QR Code inválido. Não foi possível identificar o ID da etiqueta.");
+                return;
+            }
+            try {
+                const res = await fetch(`/api/embalagem/inventory?action=checkEtiqueta&id=${encodeURIComponent(idLote)}`);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.message || "Não foi possível consultar a etiqueta.");
+                mostrar(data.status, data.lote, "");
+            } catch (err) {
+                mostrar("nao_encontrada", { id: idLote }, err.message);
+            }
+        }
+
+        function linha(rotulo, valor) {
+            return `<div class="info-row"><span class="info-label">${esc(rotulo)}</span><span class="info-value">${esc(valor)}</span></div>`;
+        }
+
+        function mostrar(status, lote, extra) {
+            const selo = $("selo");
+            const ok = status === "baixada";
+            selo.className = "selo " + (ok ? "selo-ok" : "selo-nao");
+            let titulo = "NÃO FOI DADO BAIXA";
+            let texto = extra || "Esta etiqueta ainda está no estoque.";
+            if (status === "baixada") {
+                titulo = "JÁ FOI DADO BAIXA";
+                texto = "Esta etiqueta já saiu do estoque.";
+            } else if (status === "parcial") {
+                titulo = "NÃO FOI DADO BAIXA";
+                texto = `Saída parcial. Ainda restam ${qtd(lote && lote.saldo)} nesta etiqueta.`;
+            } else if (status === "cancelada") {
+                titulo = "ETIQUETA CANCELADA";
+                texto = "Este lote foi apagado. Não conte como baixa feita.";
+            } else if (status === "nao_encontrada") {
+                titulo = "ETIQUETA NÃO ENCONTRADA";
+                texto = extra || "Esse QR não corresponde a um lote do estoque.";
+            } else if (status === "pendente") {
+                texto = "Nenhuma saída foi registrada nesta etiqueta.";
+            }
+            $("seloTitulo").textContent = titulo;
+            $("seloTexto").textContent = texto;
+
+            const temLote = lote && lote.codigo;
+            $("cardDetalhe").style.display = temLote ? "block" : "none";
+            if (temLote) {
+                $("detDescricao").textContent = lote.descricao || "Sem descrição";
+                $("detCodigo").textContent = lote.codigo;
+                $("detId").textContent = lote.id;
+                const quando = [lote.dataSaida, lote.horaSaida].filter(Boolean).join(" ");
+                const linhas = [
+                    linha("Saldo atual", qtd(lote.saldo)),
+                    linha("Já saiu", qtd(lote.qntSaida)),
+                    linha("Tamanho do lote", qtd(lote.tamLote)),
+                    linha("Endereço", lote.endereco || "—"),
+                    linha("Armazém", lote.armazem ? String(lote.armazem).padStart(2, "0") : "—"),
+                ];
+                if (lote.usuarioSaida || quando) {
+                    linhas.push(linha("Última baixa", [lote.usuarioSaida, quando].filter(Boolean).join(" · ") || "—"));
+                }
+                if (lote.kardex) linhas.push(linha("Ano do lote", lote.kardex));
+                $("detLinhas").innerHTML = linhas.join("");
+            }
+
+            const lista = lerSessao();
+            lista.unshift({
+                ok,
+                titulo: temLote ? `${lote.codigo} · ID ${lote.id}` : `ID ${lote && lote.id ? lote.id : "—"}`,
+                resumo: texto,
+            });
+            guardarSessao(lista);
+            pintarContagem();
+            tocar(ok);
+            show("telaResultado");
+        }
+
+        init();
+    })();
+    </script>
+</body>
+</html>
