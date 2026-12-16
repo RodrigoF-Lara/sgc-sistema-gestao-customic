@@ -4,8 +4,10 @@ import {
   ensureFotoProduto,
   salvarFotoProduto,
   excluirFotoProduto,
+  listarFotosProduto,
   lerFotoProduto,
   enviarFoto,
+  LIMITE_FOTOS_PRODUTO,
 } from "../../lib/produtoFoto.js";
 
 export const config = { maxDuration: 60 };
@@ -789,17 +791,32 @@ function autorCadastro(req) {
   return String(nome || "SGC").trim().slice(0, 100) || "SGC";
 }
 
-async function responderFoto(res, pool, codigo) {
-  const arquivo = await lerFotoProduto(pool, codigo);
-  if (!arquivo) return res.status(404).json({ message: "Produto sem foto." });
-  return enviarFoto(res, arquivo);
+async function responderFoto(res, pool, codigo, id) {
+  try {
+    const arquivo = await lerFotoProduto(pool, codigo, id);
+    if (!arquivo) return res.status(404).json({ message: "Produto sem foto." });
+    return enviarFoto(res, arquivo);
+  } catch (err) {
+    if (err instanceof FotoErro) return res.status(err.status).json({ message: err.message });
+    throw err;
+  }
+}
+
+async function responderListaFotos(res, pool, codigo) {
+  try {
+    const fotos = await listarFotosProduto(pool, codigo);
+    return res.status(200).json({ fotos, limite: LIMITE_FOTOS_PRODUTO });
+  } catch (err) {
+    if (err instanceof FotoErro) return res.status(err.status).json({ message: err.message });
+    throw err;
+  }
 }
 
 async function gravarFotoProduto(req, res, pool) {
   try {
     const body = req.body || {};
-    const codigo = await salvarFotoProduto(pool, body.codigo, body.data, body.mime, body.nome, autorCadastro(req));
-    return res.status(200).json({ success: true, codigo, temFoto: true });
+    const salva = await salvarFotoProduto(pool, body.codigo, body.data, body.mime, body.nome, autorCadastro(req));
+    return res.status(200).json({ success: true, ...salva, temFoto: true, limite: LIMITE_FOTOS_PRODUTO });
   } catch (err) {
     if (err instanceof FotoErro) return res.status(err.status).json({ message: err.message });
     console.error("foto produto", err);
@@ -810,8 +827,8 @@ async function gravarFotoProduto(req, res, pool) {
 async function removerFotoProduto(req, res, pool) {
   try {
     const body = req.body || {};
-    const resultado = await excluirFotoProduto(pool, body.codigo);
-    return res.status(200).json({ success: true, ...resultado, temFoto: false });
+    const resultado = await excluirFotoProduto(pool, body.codigo, body.id);
+    return res.status(200).json({ success: true, ...resultado });
   } catch (err) {
     if (err instanceof FotoErro) return res.status(err.status).json({ message: err.message });
     console.error("foto produto", err);
@@ -823,7 +840,8 @@ async function handleProdutos(req, res, pool, method) {
   await ensurePlanejamento(pool);
   await ensureFotoProduto(pool);
   if (method === 'GET') {
-    if (req.query.acao === "foto") return await responderFoto(res, pool, req.query.codigo);
+    if (req.query.acao === "foto") return await responderFoto(res, pool, req.query.codigo, req.query.id);
+    if (req.query.acao === "fotos") return await responderListaFotos(res, pool, req.query.codigo);
     return await listarProdutos(req, res, pool);
   } else if (method === 'POST') {
     const acao = req.body && req.body.acao;

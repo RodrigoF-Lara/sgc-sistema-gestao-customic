@@ -25,9 +25,10 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const LIMITE_FOTO = 3 * 1024 * 1024;
-    let fotoNovoArquivo = null;
-    let fotoNovoUrl = null;
-    let fotoEditUrl = null;
+    const MAX_FOTOS = 6;
+    let fotosNovas = [];
+    let fotosEdit = [];
+    let fotosEditIgnoradas = new Set();
     let geracaoFoto = 0;
 
     function lerArquivo(file) {
@@ -39,20 +40,12 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    function mostrarPreview(img, vazio, url) {
-        if (url) {
-            img.src = url;
-            img.hidden = false;
-            vazio.hidden = true;
-        } else {
-            img.removeAttribute("src");
-            img.hidden = true;
-            vazio.hidden = false;
-        }
-    }
-
     function soltarUrl(url) {
         if (url) URL.revokeObjectURL(url);
+    }
+
+    function soltarLista(lista) {
+        lista.forEach((foto) => soltarUrl(foto.url));
     }
 
     function validarArquivoFoto(file) {
@@ -84,24 +77,76 @@ document.addEventListener('DOMContentLoaded', function() {
         if (celula) celula.innerHTML = tem ? '<i class="fa-solid fa-camera" title="Com foto"></i>' : "";
     }
 
-    function limparFotoNovo() {
-        fotoNovoArquivo = null;
-        soltarUrl(fotoNovoUrl);
-        fotoNovoUrl = null;
-        const img = document.getElementById("novoFotoImg");
-        const vazio = document.getElementById("novoFotoVazio");
-        const limpar = document.getElementById("btnNovoFotoLimpar");
-        if (img && vazio) mostrarPreview(img, vazio, "");
-        if (limpar) limpar.hidden = true;
+    function pintarFotos(prefixo) {
+        const lista = prefixo === "novo" ? fotosNovas : fotosEdit;
+        const box = document.getElementById(prefixo + "Fotos");
+        const vazio = document.getElementById(prefixo + "FotoVazio");
+        const botao = document.getElementById(prefixo === "novo" ? "btnNovoFoto" : "btnEditFoto");
+        if (!box) return;
+        box.replaceChildren();
+        lista.forEach((foto, indice) => {
+            const item = document.createElement("div");
+            item.className = "prod-foto-item";
+            const img = document.createElement("img");
+            img.alt = "Foto " + (indice + 1) + " do produto";
+            img.src = foto.url;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "prod-foto-x";
+            btn.setAttribute("aria-label", "Remover foto " + (indice + 1));
+            btn.textContent = "×";
+            btn.addEventListener("click", () => {
+                if (prefixo === "novo") removerFotoNova(indice);
+                else removerFotoEdit(foto.id);
+            });
+            item.append(img, btn);
+            box.append(item);
+        });
+        if (vazio) vazio.hidden = lista.length > 0;
+        if (botao) botao.disabled = lista.length >= MAX_FOTOS;
+    }
+
+    function separarArquivos(files, jaTem) {
+        const aceitos = [];
+        const erros = [];
+        for (const file of files) {
+            if (jaTem + aceitos.length >= MAX_FOTOS) {
+                erros.push("O limite é de 6 fotos por produto.");
+                break;
+            }
+            try {
+                validarArquivoFoto(file);
+                aceitos.push(file);
+            } catch (err) {
+                erros.push((file.name || "Foto") + ": " + err.message);
+            }
+        }
+        return { aceitos, erros };
+    }
+
+    function limparFotosNovas() {
+        soltarLista(fotosNovas);
+        fotosNovas = [];
+        pintarFotos("novo");
         const input = document.getElementById("novoFotoArquivo");
         if (input) input.value = "";
     }
 
-    function escolherFotoLocal(file, img, vazio, guardar) {
-        validarArquivoFoto(file);
-        const url = URL.createObjectURL(file);
-        guardar(url);
-        mostrarPreview(img, vazio, url);
+    function removerFotoNova(indice) {
+        const foto = fotosNovas[indice];
+        if (!foto) return;
+        soltarUrl(foto.url);
+        fotosNovas.splice(indice, 1);
+        pintarFotos("novo");
+    }
+
+    function incluirFotosNovas(files) {
+        const { aceitos, erros } = separarArquivos(files, fotosNovas.length);
+        aceitos.forEach((file) => {
+            fotosNovas.push({ file, url: URL.createObjectURL(file) });
+        });
+        pintarFotos("novo");
+        return erros;
     }
 
     function opcoesSelect(select, itens, atual) {
@@ -218,11 +263,12 @@ document.addEventListener('DOMContentLoaded', function() {
         mostrarAba(modalNovoProduto, 'geral');
         modalMsg.textContent = '';
         modalMsg.style.color = '';
-        limparFotoNovo();
+        limparFotosNovas();
         modalNovoProduto.style.display = 'flex';
         setTimeout(() => novoCodigo.focus(), 50);
     }
     function fecharModal() {
+        limparFotosNovas();
         modalNovoProduto.style.display = 'none';
     }
     if (btnNovoProduto) btnNovoProduto.addEventListener('click', abrirModal);
@@ -260,13 +306,17 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
             let avisoFoto = '';
-            if (fotoNovoArquivo) {
-                modalMsg.textContent = 'Enviando a foto...';
-                try {
-                    await enviarFotoProduto(codigo, fotoNovoArquivo);
-                } catch (errFoto) {
-                    avisoFoto = ' A foto não foi salva: ' + errFoto.message;
+            if (fotosNovas.length) {
+                modalMsg.textContent = 'Enviando as fotos...';
+                const falhas = [];
+                for (const item of fotosNovas) {
+                    try {
+                        await enviarFotoProduto(codigo, item.file);
+                    } catch (errFoto) {
+                        falhas.push((item.file.name || 'Foto') + ': ' + errFoto.message);
+                    }
                 }
+                if (falhas.length) avisoFoto = ' Algumas fotos não foram salvas: ' + falhas.join('; ');
             }
             modalMsg.style.color = avisoFoto ? '#e65100' : '#2e7d32';
             modalMsg.textContent = (data.message || 'Produto criado com sucesso!') + avisoFoto;
@@ -288,70 +338,46 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById("novoFotoArquivo").click();
     });
     document.getElementById("novoFotoArquivo").addEventListener("change", (e) => {
-        const file = e.target.files && e.target.files[0];
+        const files = e.target.files ? [...e.target.files] : [];
         e.target.value = "";
-        if (!file) return;
-        try {
-            soltarUrl(fotoNovoUrl);
-            escolherFotoLocal(file, document.getElementById("novoFotoImg"), document.getElementById("novoFotoVazio"), (url) => {
-                fotoNovoUrl = url;
-            });
-            fotoNovoArquivo = file;
-            document.getElementById("btnNovoFotoLimpar").hidden = false;
-            modalMsg.textContent = "";
-        } catch (err) {
-            modalMsg.style.color = "#c62828";
-            modalMsg.textContent = err.message;
-        }
+        if (!files.length) return;
+        const erros = incluirFotosNovas(files);
+        modalMsg.style.color = erros.length ? "#c62828" : "";
+        modalMsg.textContent = erros.join(" ");
     });
-    document.getElementById("btnNovoFotoLimpar").addEventListener("click", limparFotoNovo);
     document.getElementById("btnEditFoto").addEventListener("click", () => {
         document.getElementById("editFotoArquivo").click();
     });
     document.getElementById("editFotoArquivo").addEventListener("change", async (e) => {
-        const file = e.target.files && e.target.files[0];
+        const files = e.target.files ? [...e.target.files] : [];
         e.target.value = "";
-        if (!file || !produtoEmEdicao) return;
+        if (!files.length || !produtoEmEdicao) return;
+        const { aceitos, erros } = separarArquivos(files, fotosEdit.length);
+        if (!aceitos.length) {
+            editModalMsg.style.color = "#c62828";
+            editModalMsg.textContent = erros.join(" ");
+            return;
+        }
         const botao = document.getElementById("btnEditFoto");
         botao.disabled = true;
         editModalMsg.style.color = "#1976d2";
-        editModalMsg.textContent = "Enviando a foto...";
+        editModalMsg.textContent = "Enviando as fotos...";
         try {
-            validarArquivoFoto(file);
-            await enviarFotoProduto(produtoEmEdicao.CODIGO, file);
-            soltarUrl(fotoEditUrl);
-            fotoEditUrl = URL.createObjectURL(file);
-            mostrarPreview(document.getElementById("editFotoImg"), document.getElementById("editFotoVazio"), fotoEditUrl);
-            document.getElementById("btnEditFotoRemover").hidden = false;
-            marcarIconeFoto(produtoEmEdicao.CODIGO, true);
-            editModalMsg.style.color = "#2e7d32";
-            editModalMsg.textContent = "Foto salva.";
+            for (const file of aceitos) {
+                const salva = await enviarFotoProduto(produtoEmEdicao.CODIGO, file);
+                fotosEdit.push({ id: salva.id, url: URL.createObjectURL(file) });
+                pintarFotos("edit");
+            }
+            if (aceitos.length) marcarIconeFoto(produtoEmEdicao.CODIGO, true);
+            const salvas = aceitos.length === 1 ? "Foto salva." : "Fotos salvas.";
+            editModalMsg.style.color = erros.length ? "#c62828" : "#2e7d32";
+            editModalMsg.textContent = erros.length ? salvas + " " + erros.join(" ") : salvas;
         } catch (err) {
             editModalMsg.style.color = "#c62828";
             editModalMsg.textContent = err.message;
+            pintarFotos("edit");
         } finally {
-            botao.disabled = false;
-        }
-    });
-    document.getElementById("btnEditFotoRemover").addEventListener("click", async () => {
-        if (!produtoEmEdicao) return;
-        if (!window.confirm("Remover a foto deste produto?")) return;
-        const botao = document.getElementById("btnEditFotoRemover");
-        botao.disabled = true;
-        try {
-            await postarFoto("excluirFoto", { codigo: produtoEmEdicao.CODIGO });
-            soltarUrl(fotoEditUrl);
-            fotoEditUrl = null;
-            mostrarPreview(document.getElementById("editFotoImg"), document.getElementById("editFotoVazio"), "");
-            botao.hidden = true;
-            marcarIconeFoto(produtoEmEdicao.CODIGO, false);
-            editModalMsg.style.color = "#2e7d32";
-            editModalMsg.textContent = "Foto removida.";
-        } catch (err) {
-            editModalMsg.style.color = "#c62828";
-            editModalMsg.textContent = err.message;
-        } finally {
-            botao.disabled = false;
+            botao.disabled = fotosEdit.length >= MAX_FOTOS;
         }
     });
     if (btnSalvarNovo) btnSalvarNovo.addEventListener('click', salvarNovoProduto);
@@ -608,34 +634,67 @@ document.addEventListener('DOMContentLoaded', function() {
         mostrarAba(modalEditar, 'geral');
         editModalMsg.textContent = '';
         modalEditar.style.display = 'flex';
-        carregarFotoEdicao(produto.CODIGO);
+        carregarFotosEdicao(produto.CODIGO);
         setTimeout(() => editDescricao.focus(), 50);
     }
-    async function carregarFotoEdicao(codigo) {
-        const geracao = ++geracaoFoto;
-        soltarUrl(fotoEditUrl);
-        fotoEditUrl = null;
-        const img = document.getElementById("editFotoImg");
-        const vazio = document.getElementById("editFotoVazio");
-        const remover = document.getElementById("btnEditFotoRemover");
-        if (img && vazio) mostrarPreview(img, vazio, "");
-        if (remover) remover.hidden = true;
+    async function removerFotoEdit(id) {
+        if (!produtoEmEdicao || !id) return;
+        if (!window.confirm("Remover esta foto?")) return;
+        editModalMsg.style.color = "#1976d2";
+        editModalMsg.textContent = "Removendo a foto...";
         try {
-            const res = await fetch(`/api/shared/cadastros?tipo=produtos&acao=foto&codigo=${encodeURIComponent(codigo)}`);
+            const resultado = await postarFoto("excluirFoto", { codigo: produtoEmEdicao.CODIGO, id });
+            fotosEditIgnoradas.add(id);
+            const idx = fotosEdit.findIndex((foto) => foto.id === id);
+            if (idx >= 0) {
+                soltarUrl(fotosEdit[idx].url);
+                fotosEdit.splice(idx, 1);
+            }
+            pintarFotos("edit");
+            marcarIconeFoto(produtoEmEdicao.CODIGO, !!resultado.temFoto);
+            editModalMsg.style.color = "#2e7d32";
+            editModalMsg.textContent = "Foto removida.";
+        } catch (err) {
+            editModalMsg.style.color = "#c62828";
+            editModalMsg.textContent = err.message;
+        }
+    }
+    async function carregarFotosEdicao(codigo) {
+        const geracao = ++geracaoFoto;
+        soltarLista(fotosEdit);
+        fotosEdit = [];
+        fotosEditIgnoradas = new Set();
+        pintarFotos("edit");
+        try {
+            const res = await fetch(`/api/shared/cadastros?tipo=produtos&acao=fotos&codigo=${encodeURIComponent(codigo)}`);
             if (geracao !== geracaoFoto) return;
             if (!res.ok) return;
-            const blob = await res.blob();
-            if (geracao !== geracaoFoto) return;
-            fotoEditUrl = URL.createObjectURL(blob);
-            if (img && vazio) mostrarPreview(img, vazio, fotoEditUrl);
-            if (remover) remover.hidden = false;
-            marcarIconeFoto(codigo, true);
-        } catch (_) { /* a ficha abre mesmo sem a miniatura */ }
+            const data = await res.json();
+            const metas = data.fotos || [];
+            const baixadas = await Promise.all(metas.map(async (meta) => {
+                const imgRes = await fetch(`/api/shared/cadastros?tipo=produtos&acao=foto&codigo=${encodeURIComponent(codigo)}&id=${encodeURIComponent(meta.id)}`);
+                if (!imgRes.ok) return null;
+                const blob = await imgRes.blob();
+                return { id: meta.id, url: URL.createObjectURL(blob) };
+            }));
+            if (geracao !== geracaoFoto) {
+                baixadas.forEach((foto) => { if (foto) soltarUrl(foto.url); });
+                return;
+            }
+            const atuais = new Set(fotosEdit.map((foto) => foto.id));
+            baixadas.forEach((foto) => {
+                if (!foto) return;
+                if (atuais.has(foto.id) || fotosEditIgnoradas.has(foto.id)) soltarUrl(foto.url);
+                else fotosEdit.push(foto);
+            });
+            pintarFotos("edit");
+            marcarIconeFoto(codigo, fotosEdit.length > 0);
+        } catch (_) { /* a ficha abre mesmo sem as miniaturas */ }
     }
     function fecharModalEditar() {
         geracaoFoto += 1;
-        soltarUrl(fotoEditUrl);
-        fotoEditUrl = null;
+        soltarLista(fotosEdit);
+        fotosEdit = [];
         modalEditar.style.display = 'none';
         produtoEmEdicao = null;
     }

@@ -28,7 +28,11 @@ document.addEventListener("DOMContentLoaded", async function () {
     let comparativoAtual = null;
     const fotosConhecidas = new Map();
     const fotosUrl = new Map();
+    const fotosLista = new Map();
+    const fotosZoomUrl = new Map();
     let observadorFotos = null;
+    let zoomAberto = null;
+    let zoomGeracao = 0;
 
     function authHeaders() {
         const h = { "Content-Type": "application/json" };
@@ -124,13 +128,29 @@ document.addEventListener("DOMContentLoaded", async function () {
         return data;
     }
 
-    async function baixarFoto(codigo) {
+    async function baixarFoto(codigo, id) {
         const q = new URLSearchParams({ rota: "balanco", acao: "foto", codigo });
+        if (id) q.set("id", String(id));
         const headers = authHeaders();
         delete headers["Content-Type"];
         const res = await fetch("/api/embalagem/inventarioCiclico?" + q.toString(), { headers });
         if (!res.ok) throw new Error("Produto sem foto.");
         return res.blob();
+    }
+
+    async function listarFotosBalanco(codigo) {
+        const chave = String(codigo || "").trim().toUpperCase();
+        if (!chave) return [];
+        if (fotosLista.has(chave)) return fotosLista.get(chave);
+        const q = new URLSearchParams({ rota: "balanco", acao: "fotos", codigo: chave });
+        const headers = authHeaders();
+        delete headers["Content-Type"];
+        const res = await fetch("/api/embalagem/inventarioCiclico?" + q.toString(), { headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || "Produto sem foto.");
+        const fotos = data.fotos || [];
+        fotosLista.set(chave, fotos);
+        return fotos;
     }
 
     async function consultarFotos(codigos) {
@@ -189,12 +209,69 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     }
 
-    function abrirZoom(codigo, descricao) {
-        const url = fotosUrl.get(codigo);
-        if (!url) return;
+    function textoZoom(z) {
+        const base = z.descricao ? `${z.codigo} — ${z.descricao}` : z.codigo;
+        if (z.fotos.length < 2) return base;
+        return `${base} (${z.indice + 1} de ${z.fotos.length})`;
+    }
+
+    function fecharZoom() {
+        zoomAberto = null;
+        zoomGeracao += 1;
+        document.getElementById("fotoZoom").hidden = true;
+    }
+
+    async function pintarZoom() {
+        const z = zoomAberto;
+        if (!z) return;
+        const geracao = ++zoomGeracao;
+        const foto = z.fotos[z.indice];
+        const varias = z.fotos.length > 1;
+        document.getElementById("fotoZoomAnt").hidden = !varias;
+        document.getElementById("fotoZoomProx").hidden = !varias;
+        const chave = foto && foto.id ? z.codigo + "#" + foto.id : "";
+        let url = chave ? fotosZoomUrl.get(chave) : fotosUrl.get(z.codigo);
+        if (!url && z.indice === 0) url = fotosUrl.get(z.codigo);
+        if (!url && foto) {
+            document.getElementById("fotoZoomTexto").textContent = "Carregando foto...";
+            try {
+                const blob = await baixarFoto(z.codigo, foto.id);
+                if (geracao !== zoomGeracao || zoomAberto !== z) return;
+                url = URL.createObjectURL(blob);
+                if (chave) fotosZoomUrl.set(chave, url);
+                if (z.indice === 0) fotosUrl.set(z.codigo, url);
+            } catch (_) {
+                if (geracao !== zoomGeracao) return;
+                document.getElementById("fotoZoomTexto").textContent = "Não foi possível abrir esta foto.";
+                return;
+            }
+        }
+        if (geracao !== zoomGeracao || !url) return;
         document.getElementById("fotoZoomImg").src = url;
-        document.getElementById("fotoZoomTexto").textContent = descricao ? `${codigo} — ${descricao}` : codigo;
+        document.getElementById("fotoZoomTexto").textContent = textoZoom(z);
+    }
+
+    async function abrirZoom(codigo, descricao) {
+        let fotos = [];
+        try {
+            fotos = await listarFotosBalanco(codigo);
+        } catch (_) {
+            fotos = [];
+        }
+        if (!fotos.length) {
+            if (!fotosUrl.has(codigo)) return;
+            fotos = [{ id: null }];
+        }
+        zoomAberto = { codigo, descricao, fotos, indice: 0 };
         document.getElementById("fotoZoom").hidden = false;
+        await pintarZoom();
+    }
+
+    function mudarZoom(delta) {
+        if (!zoomAberto || zoomAberto.fotos.length < 2) return;
+        const n = zoomAberto.fotos.length;
+        zoomAberto.indice = (zoomAberto.indice + delta + n) % n;
+        pintarZoom();
     }
 
     async function atualizarFotoDaLinha(tr) {
@@ -1032,11 +1109,21 @@ document.addEventListener("DOMContentLoaded", async function () {
             atualizarFotoDaLinha(tr);
         }
     });
-    document.getElementById("fotoZoom").addEventListener("click", () => {
-        document.getElementById("fotoZoom").hidden = true;
-    });
+    document.getElementById("fotoZoom").addEventListener("click", fecharZoom);
+    document.querySelector("#fotoZoom .foto-zoom-card").addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("fotoZoomAnt").addEventListener("click", () => mudarZoom(-1));
+    document.getElementById("fotoZoomProx").addEventListener("click", () => mudarZoom(1));
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") document.getElementById("fotoZoom").hidden = true;
+        if (document.getElementById("fotoZoom").hidden) return;
+        if (e.key === "Escape") fecharZoom();
+        if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            mudarZoom(-1);
+        }
+        if (e.key === "ArrowRight") {
+            e.preventDefault();
+            mudarZoom(1);
+        }
     });
 
     try {

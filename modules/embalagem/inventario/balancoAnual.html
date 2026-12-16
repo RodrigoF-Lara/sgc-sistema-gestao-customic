@@ -28,7 +28,14 @@
       #fotoZoom img {
         max-width: min(92vw, 760px); max-height: 78vh; border-radius: 8px; background: #fff;
       }
-      #fotoZoom p { color: #fff; font-weight: 700; margin: 10px 0 0; }
+      #fotoZoom .foto-zoom-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 10px; }
+      #fotoZoom p { color: #fff; font-weight: 700; margin: 0; }
+      #fotoZoom button.foto-zoom-seta,
+      #fotoZoom button.foto-zoom-seta:hover {
+        width: 42px; height: 42px; padding: 0; border: none; border-radius: 50%;
+        background: rgba(255,255,255,0.16); color: #fff; font-size: 28px; line-height: 1; cursor: pointer;
+      }
+      #fotoZoom button.foto-zoom-seta[hidden] { display: none; }
     </style>
   </head>
   <body>
@@ -44,7 +51,7 @@
             O estoque só muda no botão <strong>Subir saldo e virar o ano</strong>, e somente o administrador
             pode usá-lo. Cada linha com quantidade vira um lote novo, com motivo <strong>inventario</strong>.
             O ano anterior permanece no banco.
-            A foto cadastrada no produto aparece na linha para ajudar a reconhecer a peça.
+            As fotos cadastradas no produto aparecem na linha para ajudar a reconhecer a peça. Se houver mais de um ângulo, as setas no zoom trocam a foto.
           </p>
           <p>
             Antes de virar, o relatório compara o estoque atual com a contagem salva.
@@ -218,7 +225,11 @@
     <div id="fotoZoom" hidden>
       <div class="foto-zoom-card">
         <img id="fotoZoomImg" alt="Foto do produto" />
-        <p id="fotoZoomTexto"></p>
+        <div class="foto-zoom-nav">
+          <button type="button" class="foto-zoom-seta" id="fotoZoomAnt" aria-label="Foto anterior" hidden>‹</button>
+          <p id="fotoZoomTexto"></p>
+          <button type="button" class="foto-zoom-seta" id="fotoZoomProx" aria-label="Próxima foto" hidden>›</button>
+        </div>
       </div>
     </div>
 

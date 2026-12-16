@@ -33,12 +33,20 @@
         resize: vertical; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
       }
       .prod-hint { color: #607d8b; font-size: 13px; margin: 0 0 12px; }
-      .prod-foto-quadro {
-        width: 160px; height: 160px; border: 1px dashed #cfd8dc; border-radius: 8px;
-        background: #f7f9fb; display: flex; align-items: center; justify-content: center;
-        overflow: hidden; margin-bottom: 8px; color: #90a4ae;
+      .prod-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+      .prod-fotos:empty { display: none; }
+      .prod-foto-item {
+        position: relative; width: 120px; height: 120px; border: 1px solid #cfd8dc;
+        border-radius: 8px; overflow: hidden; background: #f7f9fb;
       }
-      .prod-foto-quadro img { width: 100%; height: 100%; object-fit: cover; }
+      .prod-foto-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      button.prod-foto-x {
+        position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 0;
+        border: none; border-radius: 50%; background: rgba(0,0,0,0.65); color: #fff;
+        font-size: 16px; line-height: 1; cursor: pointer;
+      }
+      button.prod-foto-x:hover { background: #c62828; color: #fff; }
+      .prod-foto-vazio { color: #90a4ae; margin: 0 0 8px; }
       .prod-foto-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
       .col-foto { text-align: center; color: #1976d2; width: 48px; }
       .prod-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -237,16 +245,13 @@
             <textarea id="novoDescricao" maxlength="200" rows="6"></textarea>
           </div>
           <div class="prod-field">
-            <label>Foto</label>
-            <p class="prod-hint">JPG, PNG, GIF ou WEBP, até 3 MB. Essa foto aparece no balanço para a contagem.</p>
-            <div class="prod-foto-quadro">
-              <img id="novoFotoImg" alt="Foto do produto" hidden />
-              <span id="novoFotoVazio">Sem foto</span>
-            </div>
+            <label>Fotos</label>
+            <p class="prod-hint">JPG, PNG, GIF ou WEBP, até 3 MB cada. Até 6 fotos, para ângulos diferentes. Elas aparecem no balanço para a contagem.</p>
+            <div class="prod-fotos" id="novoFotos"></div>
+            <p class="prod-foto-vazio" id="novoFotoVazio">Sem foto</p>
             <div class="prod-foto-acoes">
-              <button type="button" class="btn-texto" id="btnNovoFoto">Escolher foto</button>
-              <button type="button" class="btn-texto perigo" id="btnNovoFotoLimpar" hidden>Tirar foto</button>
-              <input type="file" id="novoFotoArquivo" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" hidden />
+              <button type="button" class="btn-texto" id="btnNovoFoto">Adicionar foto</button>
+              <input type="file" id="novoFotoArquivo" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" multiple hidden />
             </div>
           </div>
           <div class="prod-field" style="margin-bottom:18px;">
@@ -347,16 +352,13 @@
             <textarea id="editDescricao" maxlength="200" rows="6"></textarea>
           </div>
           <div class="prod-field">
-            <label>Foto</label>
-            <p class="prod-hint">JPG, PNG, GIF ou WEBP, até 3 MB. Essa foto aparece no balanço para a contagem. Escolher substitui a foto atual.</p>
-            <div class="prod-foto-quadro">
-              <img id="editFotoImg" alt="Foto do produto" hidden />
-              <span id="editFotoVazio">Sem foto</span>
-            </div>
+            <label>Fotos</label>
+            <p class="prod-hint">JPG, PNG, GIF ou WEBP, até 3 MB cada. Até 6 fotos, para ângulos diferentes. Elas aparecem no balanço para a contagem.</p>
+            <div class="prod-fotos" id="editFotos"></div>
+            <p class="prod-foto-vazio" id="editFotoVazio">Sem foto</p>
             <div class="prod-foto-acoes">
-              <button type="button" class="btn-texto" id="btnEditFoto">Escolher foto</button>
-              <button type="button" class="btn-texto perigo" id="btnEditFotoRemover" hidden>Remover foto</button>
-              <input type="file" id="editFotoArquivo" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" hidden />
+              <button type="button" class="btn-texto" id="btnEditFoto">Adicionar foto</button>
+              <input type="file" id="editFotoArquivo" accept="image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp" multiple hidden />
             </div>
           </div>
           <div class="prod-field" style="margin-bottom:14px;">
