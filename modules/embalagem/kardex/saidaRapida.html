@@ -48,6 +48,7 @@
         .btn:active { opacity: 0.8; }
         .btn-primary { background: linear-gradient(135deg, #1976d2, #1565c0); }
         .btn-success { background: linear-gradient(135deg, #2e7d32, #1b5e20); }
+        .btn-retorno { background: linear-gradient(135deg, #ef6c00, #e65100); }
         .btn-danger  { background: linear-gradient(135deg, #c62828, #b71c1c); }
         .btn-outline {
             background: white; color: #1976d2; border: 2px solid #1976d2;
@@ -138,6 +139,44 @@
             50% { transform: scale(1.04); }
         }
         .pulse { animation: pulse 1.2s infinite; }
+        .resumo-retorno {
+            background: #fff8e1;
+            border-left: 4px solid #ef6c00;
+            padding: 12px;
+            border-radius: 6px;
+            margin-top: 12px;
+            font-size: 15px;
+        }
+        .resumo-retorno strong { color: #e65100; }
+        #modalEtiqueta.modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.6);
+            align-items: center;
+            justify-content: center;
+        }
+        #modalEtiqueta .modal-content {
+            background: white;
+            border-radius: 12px;
+            width: calc(100% - 32px);
+            max-width: 440px;
+        }
+        #modalEtiqueta .modal-header {
+            display: flex;
+            align-items: center;
+            padding: 16px 16px 0;
+        }
+        #modalEtiqueta .close-btn {
+            margin-left: auto;
+            font-size: 28px;
+            cursor: pointer;
+            line-height: 1;
+        }
     </style>
 </head>
 <body>
@@ -221,11 +260,16 @@
                 </div>
                 <label class="label-form" for="obsSaida">Observação (opcional)</label>
                 <input type="text" class="obs-input" id="obsSaida" placeholder="Ex: requisição #123" />
+                <div class="resumo-retorno" id="resumoRetorno">Saem <strong id="txtSaem">1</strong> · Ficam <strong id="txtFicam">—</strong> na mesma ID</div>
             </div>
 
             <button class="btn btn-success" id="btnConfirmarSaida">
                 <i class="fa fa-check"></i> Confirmar Saída
             </button>
+            <button class="btn btn-retorno" id="btnEtiquetaRetorno">
+                <i class="fa fa-tag"></i> Etiqueta de retorno
+            </button>
+            <p class="scan-hint">Saída registra a baixa. Etiqueta de retorno tira só uma parte, imprime o que ficou e mantém a mesma ID. Cole a nova por cima da antiga.</p>
             <button class="btn btn-outline" id="btnNovoScan">
                 <i class="fa fa-redo"></i> Ler outro QR
             </button>
@@ -247,6 +291,7 @@
         </div>
     </div>
 
+    <script src="/shared/frontend/etiquetaKardex.js"></script>
     <script>
     (function() {
         // ── Estado ─────────────────────────────────
@@ -425,6 +470,8 @@
             $('obsSaida').value = '';
             $('alertaArea').innerHTML = '';
 
+            $('btnConfirmarSaida').innerHTML = '<i class="fa fa-check"></i> Confirmar Saída';
+            $('btnEtiquetaRetorno').innerHTML = '<i class="fa fa-tag"></i> Etiqueta de retorno';
             if ((lote.SALDO || 0) <= 0) {
                 mostrarAlerta('Este lote não possui saldo disponível.', 'erro');
                 $('btnConfirmarSaida').disabled = true;
@@ -433,32 +480,63 @@
                 $('btnConfirmarSaida').disabled = false;
                 $('btnConfirmarSaida').style.opacity = 1;
             }
+            atualizarResumo();
+        }
+
+        function atualizarResumo() {
+            const saldo = loteAtual ? Number(loteAtual.SALDO) || 0 : 0;
+            const qnt = parseInt($('qntSaida').value, 10) || 0;
+            const ficam = saldo - qnt;
+            const btn = $('btnEtiquetaRetorno');
+            const pode = loteAtual && qnt > 0 && ficam > 0;
+            btn.disabled = !pode;
+            btn.style.opacity = pode ? 1 : 0.5;
+            if (loteAtual && qnt > 0 && ficam <= 0) {
+                $('resumoRetorno').innerHTML = 'Essa quantidade zera a caixa. Use <strong>Confirmar Saída</strong>.';
+            } else {
+                $('resumoRetorno').innerHTML = 'Saem <strong>' + (qnt > 0 ? qnt : 0) + '</strong> · Ficam <strong>' + (loteAtual && qnt > 0 ? ficam : '—') + '</strong> na mesma ID';
+            }
         }
 
         // ── Quantidade ─────────────────────────────
         $('btnQntMenos').addEventListener('click', () => {
             const inp = $('qntSaida');
             inp.value = Math.max(1, (parseInt(inp.value,10) || 1) - 1);
+            atualizarResumo();
         });
         $('btnQntMais').addEventListener('click', () => {
             const inp = $('qntSaida');
             const max = loteAtual ? loteAtual.SALDO : 9999;
             inp.value = Math.min(max, (parseInt(inp.value,10) || 0) + 1);
+            atualizarResumo();
         });
         $('btnQntTudo').addEventListener('click', () => {
             if (loteAtual) $('qntSaida').value = loteAtual.SALDO;
+            atualizarResumo();
         });
+        $('qntSaida').addEventListener('input', atualizarResumo);
 
-        // ── Confirmar saída ────────────────────────
-        $('btnConfirmarSaida').addEventListener('click', async () => {
+        // ── Confirmar saída ou etiqueta de retorno ─
+        $('btnConfirmarSaida').addEventListener('click', () => registrarSaida(false));
+        $('btnEtiquetaRetorno').addEventListener('click', () => registrarSaida(true));
+
+        async function registrarSaida(retorno) {
             if (!loteAtual) return;
             const qnt = parseInt($('qntSaida').value, 10);
             if (!qnt || qnt < 1) { mostrarAlerta('Informe uma quantidade válida.', 'erro'); return; }
             if (qnt > loteAtual.SALDO) { mostrarAlerta(`Saldo insuficiente. Disponível: ${loteAtual.SALDO}`, 'erro'); return; }
+            if (retorno && qnt >= loteAtual.SALDO) {
+                mostrarAlerta('Etiqueta de retorno é só para retirada parcial. Para zerar a caixa, use Confirmar Saída.', 'erro');
+                return;
+            }
 
             const obs = $('obsSaida').value.trim();
-            const btn = $('btnConfirmarSaida');
-            btn.disabled = true; btn.style.opacity = 0.6;
+            const btn = retorno ? $('btnEtiquetaRetorno') : $('btnConfirmarSaida');
+            const outro = retorno ? $('btnConfirmarSaida') : $('btnEtiquetaRetorno');
+            const htmlOriginal = btn.innerHTML;
+            btn.disabled = true;
+            outro.disabled = true;
+            btn.style.opacity = 0.6;
             btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Registrando...';
 
             try {
@@ -473,23 +551,42 @@
                         idTbResumo: loteAtual.ID,
                         observacao: obs,
                         origem: 'saida-rapida',
+                        etiquetaRetorno: retorno === true,
                         userLevel: localStorage.getItem('userLevel') || undefined
                     })
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.message || data.error || 'Erro ao registrar saída');
 
-                $('sucessoDetalhe').innerHTML =
-                    `<strong>${qnt}</strong> un. de <strong>${loteAtual.CODIGO}</strong><br>` +
-                    `${loteAtual.DESCRICAO || ''}<br>` +
-                    `<small>Lote ID ${loteAtual.ID} · ${loteAtual.ENDERECO || '-'}</small>`;
+                const ficam = loteAtual.SALDO - qnt;
+                if (retorno) {
+                    $('sucessoDetalhe').innerHTML =
+                        `Saíram <strong>${qnt}</strong>. Restam <strong>${ficam}</strong> na mesma ID <strong>${loteAtual.ID}</strong>.<br>` +
+                        `${loteAtual.DESCRICAO || ''}<br>` +
+                        `<small>Cole a etiqueta nova por cima da antiga. O QR continua o mesmo.</small>`;
+                    if (data.labelData && window.selecionarEImprimirEtiqueta) {
+                        data.labelData.dataHora = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                        window.selecionarEImprimirEtiqueta(data.labelData);
+                    }
+                } else {
+                    $('sucessoDetalhe').innerHTML =
+                        `<strong>${qnt}</strong> un. de <strong>${loteAtual.CODIGO}</strong><br>` +
+                        `${loteAtual.DESCRICAO || ''}<br>` +
+                        `<small>Lote ID ${loteAtual.ID} · ${loteAtual.ENDERECO || '-'}</small>`;
+                }
                 show('telaSucesso');
             } catch (e) {
                 mostrarAlerta('Erro: ' + e.message, 'erro');
-                btn.disabled = false; btn.style.opacity = 1;
-                btn.innerHTML = '<i class="fa fa-check"></i> Confirmar Saída';
+                btn.disabled = false;
+                btn.style.opacity = 1;
+                btn.innerHTML = htmlOriginal;
+                atualizarResumo();
+                if ((loteAtual.SALDO || 0) > 0) {
+                    $('btnConfirmarSaida').disabled = false;
+                    $('btnConfirmarSaida').style.opacity = 1;
+                }
             }
-        });
+        }
 
         function mostrarAlerta(msg, tipo) {
             const cls = tipo === 'erro' ? 'alerta-erro' : tipo === 'ok' ? 'alerta-ok' : 'alerta-info';

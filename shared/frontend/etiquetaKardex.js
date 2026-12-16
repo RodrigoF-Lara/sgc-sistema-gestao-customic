@@ -98,6 +98,7 @@
                   <span class="id-badge">ID: ${dados.idMovimento || "N/A"}</span>
                   <h1>KARDEX SYSTEM</h1>
               </div>
+              ${dados.retorno ? '<div style="font-size:9pt;font-weight:bold;letter-spacing:0.6px;color:#e65100;">ETIQUETA DE RETORNO</div>' : ''}
           </div>
           
           <div class="codigo-principal">
@@ -439,7 +440,7 @@
         <div class="etiqueta">
           <div class="topo">
             <span class="codigo-text">${dados.codigo}</span>
-            <span class="qtd-text">QTD: ${dados.quantidade}</span>
+            <span class="qtd-text">${dados.retorno ? "RET " : ""}QTD: ${dados.quantidade}</span>
           </div>
           <div class="descricao">${(dados.descricao || '')}</div>
           <div class="meio">

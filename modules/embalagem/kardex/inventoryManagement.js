@@ -390,28 +390,36 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     rows.forEach((row) => {
       const entrada = isEntrada(row);
-      const opLabel = entrada ? 'ENTRADA' : (isSaida(row) ? 'SAÍDA' : (row.OPERACAO || '-'));
+      const saida = isSaida(row);
+      const ehRetorno = String(row.MOTIVO || "").trim().toUpperCase() === "RETORNO";
+      const saldoBruto = Number(row.SALDO_APOS);
+      const saldoApos = Number.isFinite(saldoBruto) ? Math.round(saldoBruto * 1000) / 1000 : NaN;
+      const saldoAposOk = row.ID_TB_RESUMO && Number.isFinite(saldoApos) && saldoApos >= 0;
+      const opLabel = entrada ? "ENTRADA" : (saida ? "SAÍDA" : (row.OPERACAO || "-"));
+      const marcaRetorno = ehRetorno
+        ? '<div style="font-size:11px;font-weight:700;color:#e65100;">retorno</div>'
+        : "";
+      const restam = saida && saldoAposOk
+        ? `<div style="font-size:11px;color:#555;font-weight:600;">restam ${numeroFormatado(saldoApos)}</div>`
+        : "";
+      const reimprimir = entrada
+        ? `<button class="btn-reimprimir" title="Reimprimir Etiqueta"><i class="fa-solid fa-print"></i></button>`
+        : (ehRetorno && saldoAposOk && saldoApos > 0
+          ? `<button class="btn-reimprimir" title="Reimprimir a etiqueta de retorno, com a quantidade que restou"><i class="fa-solid fa-print"></i></button>`
+          : "");
       historicoBody.innerHTML += `
-        <tr data-id-movimento="${row.ID_TB_RESUMO}">
+        <tr data-id-movimento="${row.ID_TB_RESUMO || ""}" data-retorno="${ehRetorno ? "1" : "0"}" data-restante="${saldoAposOk ? saldoApos : ""}" data-ano="${row.KARDEX || ""}">
           <td>${row.ID_TB_RESUMO || "-"}</td>
           <td><span class="badge ${
             entrada ? "badge-entrada" : "badge-saida"
-          }">${entrada ? "📥" : "📤"} ${opLabel}</span></td>
+          }">${entrada ? "📥" : "📤"} ${opLabel}</span>${marcaRetorno}</td>
           <td>${row.ENDERECO || "-"}</td>
           <td>${row.ARMAZEM ? String(row.ARMAZEM).padStart(2, "0") : "-"}</td>
-          <td class="text-right"><strong style="color:${Number(row.QNT) < 0 ? '#c62828' : 'inherit'}">${row.QNT ?? 0}</strong></td>
+          <td class="text-right"><strong style="color:${Number(row.QNT) < 0 ? '#c62828' : 'inherit'}">${row.QNT ?? 0}</strong>${restam}</td>
           <td>${row.USUARIO || "-"}</td>
           <td>${row.DT ? row.DT.split('-').reverse().join('/') : '-'}</td>
           <td>${row.HR || "-"}</td>
-          <td class="actions-cell">
-            ${
-              entrada
-                ? `<button class="btn-reimprimir" title="Reimprimir Etiqueta">
-                <i class="fa-solid fa-print"></i>
-              </button>`
-                : ""
-            }
-          </td>
+          <td class="actions-cell">${reimprimir}</td>
         </tr>
       `;
     });
@@ -713,6 +721,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('loteIdModal').required = false; // <-- Correção
     document.getElementById('entradaFields').style.display = 'block';
     document.getElementById('repeticoesContainer').style.display = 'block';
+    document.getElementById('retornoResumo').style.display = 'none';
+    document.getElementById('btnEtiquetaRetorno').style.display = 'none';
     
     modalMovimento.style.display = "flex";
   });
@@ -735,6 +745,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('loteIdModal').required = true; // <-- Correção
     document.getElementById('entradaFields').style.display = 'none';
     document.getElementById('repeticoesContainer').style.display = 'none';
+    document.getElementById('retornoResumo').style.display = 'block';
+    document.getElementById('btnEtiquetaRetorno').style.display = '';
     
     modalMovimento.style.display = "flex";
 
@@ -743,6 +755,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loteSelect.innerHTML = '<option value="">Carregando lotes...</option>';
     loteSelect.disabled = true;
     loteSelecionado = null; // Reseta seleção anterior
+    atualizarResumoRetorno();
 
     try {
         const res = await fetch(`/api/embalagem/inventory?action=saldoPorLote&codigo=${encodeURIComponent(codigoAtual)}`);
@@ -780,8 +793,45 @@ document.addEventListener("DOMContentLoaded", async () => {
   
   formMovimento.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleMovimento();
+    handleMovimento(false);
   });
+
+  document.getElementById("btnEtiquetaRetorno").addEventListener("click", () => {
+    handleMovimento(true);
+  });
+
+  document.getElementById("tamanhoLoteModal").addEventListener("input", atualizarResumoRetorno);
+
+  function atualizarResumoRetorno() {
+    const box = document.getElementById("retornoResumo");
+    const texto = document.getElementById("retornoResumoTexto");
+    const btn = document.getElementById("btnEtiquetaRetorno");
+    if (!box || !texto || !btn) return;
+    if (inputTipoMovimento.value !== "SAIDA") {
+      box.style.display = "none";
+      btn.style.display = "none";
+      return;
+    }
+    box.style.display = "block";
+    btn.style.display = "";
+    const qtd = Number(document.getElementById("tamanhoLoteModal").value) || 0;
+    if (!loteSelecionado || qtd <= 0) {
+      texto.textContent = "Escolha o lote e informe quanto sai. O que ficar continua na mesma ID.";
+      btn.disabled = true;
+      btn.style.opacity = "0.5";
+      return;
+    }
+    const ficam = Math.round((loteSelecionado.saldo - qtd) * 1000) / 1000;
+    if (ficam <= 0) {
+      texto.textContent = `Saem ${qtd}. A caixa zera. Use Registrar Saída.`;
+      btn.disabled = true;
+      btn.style.opacity = "0.5";
+      return;
+    }
+    texto.textContent = `Saem ${qtd}. Ficam ${ficam} na mesma ID ${loteSelecionado.id}. A etiqueta mostra ${ficam}.`;
+    btn.disabled = false;
+    btn.style.opacity = "1";
+  }
 
   document.getElementById('loteIdModal').addEventListener('change', function() {
     const selectedOption = this.options[this.selectedIndex];
@@ -796,6 +846,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         loteSelecionado = null;
         tituloModal.textContent = `📤 Registrar SAÍDA`;
     }
+    atualizarResumoRetorno();
   });
 
   // ===== Filtros do Histórico de Movimentos =====
@@ -847,6 +898,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         const row = target.closest('tr');
         const operacao = row.cells[1].textContent.replace(/[^A-Za-zÀ-ɏ ]/g, '').trim();
         
+        if (row.dataset.retorno === '1') {
+            const dadosRetorno = {
+                idMovimento: row.cells[0].textContent.trim(),
+                codigo: codigoAtual,
+                descricao: document.getElementById('infoDescricao').textContent.trim(),
+                quantidade: row.dataset.restante,
+                endereco: row.cells[2].textContent.trim(),
+                armazem: row.cells[3].textContent.trim(),
+                usuario: row.cells[5].textContent.trim(),
+                dataHora: `${row.cells[6].textContent.trim()} ${row.cells[7].textContent.trim()}`,
+                tipoMovimento: 'RETORNO',
+                retorno: true,
+                ano: row.dataset.ano || ''
+            };
+            window.selecionarEImprimirEtiqueta(dadosRetorno);
+            return;
+        }
+
         if (operacao !== 'ENTRADA') {
             alert('A reimpressão de etiquetas está disponível apenas para movimentações de ENTRADA.');
             return;
@@ -867,7 +936,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  async function handleMovimento() {
+  async function handleMovimento(etiquetaRetorno) {
     const tipo = inputTipoMovimento.value;
     const quantidade = Number(document.getElementById("tamanhoLoteModal").value) || 0;
     const repeticoes = (tipo === 'ENTRADA') ? (Number(document.getElementById("repeticoesModal").value) || 1) : 1;
@@ -890,17 +959,26 @@ document.addEventListener("DOMContentLoaded", async () => {
         alert(`Quantidade inválida. O lote selecionado (${loteSelecionado.id}) possui saldo de apenas ${loteSelecionado.saldo}.`);
         return;
       }
+      if (etiquetaRetorno && quantidade >= loteSelecionado.saldo) {
+        alert("Etiqueta de retorno é só para retirada parcial. Para zerar a caixa, use Registrar Saída.");
+        return;
+      }
     }
+
+    if (etiquetaRetorno && tipo !== "SAIDA") return;
 
     statusEl.style.color = "#222";
     statusEl.textContent = "Registrando...";
 
     // Bloqueia o botão para evitar cliques duplicados
+    const btnRetorno = document.getElementById("btnEtiquetaRetorno");
     submitBtn.disabled = true;
+    if (btnRetorno) btnRetorno.disabled = true;
     const textoOriginalBtn = submitBtn.textContent;
     submitBtn.textContent = "⏳ Aguarde...";
 
     const etiquetasParaImprimir = [];
+    let mensagemFinal = "";
 
     try {
       for (let i = 0; i < repeticoes; i++) {
@@ -921,6 +999,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         
         if (tipo === 'SAIDA') {
             body.idTbResumo = loteSelecionado.id;
+            if (etiquetaRetorno) body.etiquetaRetorno = true;
         }
 
         const res = await fetch("/api/embalagem/inventory", {
@@ -934,10 +1013,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             throw new Error(data.message || `Erro ao registrar movimento ${i + 1}`);
         }
         
-        if (tipo === 'ENTRADA' && data.labelData) {
+        if (data.labelData && (tipo === 'ENTRADA' || data.labelData.retorno)) {
             data.labelData.dataHora = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
             etiquetasParaImprimir.push(data.labelData);
         }
+        if (etiquetaRetorno && data.message) mensagemFinal = data.message;
       }
 
       if (etiquetasParaImprimir.length > 0) {
@@ -948,6 +1028,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       formMovimento.reset();
       submitBtn.disabled = false;
       submitBtn.textContent = textoOriginalBtn;
+      if (btnRetorno) {
+        btnRetorno.disabled = false;
+        btnRetorno.style.opacity = "1";
+      }
       
       // Atraso para dar tempo ao DB de atualizar antes de reconsultar
       setTimeout(() => {
@@ -955,11 +1039,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       }, 500);
       
       statusEl.style.color = "#28a745";
-      statusEl.textContent = `${repeticoes} movimento(s) registrado(s) com sucesso!`;
+      statusEl.textContent = mensagemFinal || `${repeticoes} movimento(s) registrado(s) com sucesso!`;
 
     } catch (err) {
       submitBtn.disabled = false;
       submitBtn.textContent = textoOriginalBtn;
+      if (btnRetorno) btnRetorno.disabled = false;
+      atualizarResumoRetorno();
       statusEl.style.color = "#c00";
       statusEl.textContent = `Erro: ${err.message}`;
       modalMovimento.style.display = "none"; // Garante que o modal feche em caso de erro.

@@ -287,22 +287,44 @@ export default async function handler(req, res) {
         .input("CODIGO", sql.VarChar(10), codigoQuery)
         .query(`
           SELECT TOP 200
-            ID, 
-            CODIGO, 
-            OPERACAO, 
-            QNT, 
-            USUARIO, 
+            ID,
+            CODIGO,
+            OPERACAO,
+            QNT,
+            USUARIO,
             ENDERECO,
             ARMAZEM,
-            convert(varchar, DT, 23) AS DT, 
-            convert(varchar, HR, 8) AS HR, 
-            MOTIVO, 
-            ID_TB_RESUMO
-          FROM [dbo].[KARDEX_MOVIMENTO]
-          WHERE CODIGO = @CODIGO 
-            AND D_E_L_E_T_ <> '*' 
-            AND USUARIO <> 'BJULHAO'
-            AND KARDEX = ${ano}
+            convert(varchar, DT, 23) AS DT,
+            convert(varchar, HR, 8) AS HR,
+            MOTIVO,
+            ID_TB_RESUMO,
+            KARDEX,
+            SALDO_APOS
+          FROM (
+            SELECT
+              ID,
+              CODIGO,
+              OPERACAO,
+              QNT,
+              USUARIO,
+              ENDERECO,
+              ARMAZEM,
+              DT,
+              HR,
+              MOTIVO,
+              ID_TB_RESUMO,
+              KARDEX,
+              SUM(ISNULL(QNT, 0)) OVER (
+                PARTITION BY ID_TB_RESUMO
+                ORDER BY DT, HR, ID
+                ROWS UNBOUNDED PRECEDING
+              ) AS SALDO_APOS
+            FROM [dbo].[KARDEX_MOVIMENTO]
+            WHERE CODIGO = @CODIGO
+              AND D_E_L_E_T_ <> '*'
+              AND USUARIO <> 'BJULHAO'
+              AND KARDEX = ${ano}
+          ) h
           ORDER BY DT DESC, HR DESC, ID DESC
         `);
 
@@ -479,6 +501,15 @@ export default async function handler(req, res) {
             throw new Error(`Saldo insuficiente. O lote possui ${SALDO}, mas a tentativa foi de retirar ${quantidade}.`);
           }
 
+          // Etiqueta de retorno: tira uma parte e imprime o que ficou, na mesma ID.
+          // Zerar a caixa continua no botão Saída, que não gera etiqueta nova.
+          const etiquetaRetorno = req.body.etiquetaRetorno === true;
+          const saldoAtual = Number(SALDO) || 0;
+          const restante = Math.round((saldoAtual - Number(quantidade)) * 1000) / 1000;
+          if (etiquetaRetorno && restante <= 0) {
+            throw new Error("Etiqueta de retorno é só para retirada parcial. Esta quantidade zera a caixa. Use o botão Saída.");
+          }
+
           const novaQntSaida = (QNT_SAIDA || 0) + quantidade;
 
           await transaction.request()
@@ -508,7 +539,7 @@ export default async function handler(req, res) {
             .input("USUARIO_log", sql.VarChar, usuario)
             .input("DT_log", sql.Date, new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })))
             .input("HR_log", sql.VarChar, new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour12: false }))
-            .input("MOTIVO_log", sql.VarChar, "")
+            .input("MOTIVO_log", sql.VarChar, etiquetaRetorno ? "RETORNO" : "")
             .input("OBS_log", sql.VarChar, observacao || "")
             .input("KARDEX_log", sql.Int, ano)
             .input("CAIXA_log", sql.Float, TAM_LOTE)
@@ -517,6 +548,28 @@ export default async function handler(req, res) {
                 ([D_E_L_E_T_],[APLICATIVO],[ID_TB_RESUMO],[CODIGO],[ENDERECO],[ARMAZEM],[QNT],[OPERACAO],[USUARIO],[DT],[HR],[MOTIVO],[OBS],[KARDEX],[CAIXA])
                 VALUES (@D_E_L_E_T_, @APLICATIVO, @ID_TB_RESUMO, @CODIGO_log, @ENDERECO_log, @ARMAZEM_log, @QNT_log, @OPERACAO_log, @USUARIO_log, @DT_log, @HR_log, @MOTIVO_log, @OBS_log, @KARDEX_log, @CAIXA_log);
             `);
+
+          if (etiquetaRetorno) {
+            const prod = await transaction.request()
+              .input("CODIGO_PROD", sql.VarChar, codigo)
+              .query("SELECT DESCRICAO FROM [dbo].[CAD_PROD] WHERE CODIGO = @CODIGO_PROD");
+            const descricaoProduto = (prod.recordset[0] && prod.recordset[0].DESCRICAO) || "N/A";
+            responseData.message = `Saíram ${quantidade}. Restam ${restante} na mesma etiqueta (ID ${idTbResumo}). Cole a nova etiqueta por cima da antiga.`;
+            responseData.restante = restante;
+            responseData.labelData = {
+              idMovimento: idTbResumo,
+              codigo,
+              descricao: descricaoProduto,
+              quantidade: restante,
+              endereco: ENDERECO || "",
+              armazem: ARMAZEM || "",
+              usuario,
+              dataHora: null,
+              tipoMovimento: "RETORNO",
+              retorno: true,
+              ano
+            };
+          }
         } else if (operacao === 'ZERAR_ENDERECO') {
           const { armazem: arm, endereco: end } = req.body;
           if (!arm || !end) {
