@@ -70,10 +70,17 @@ async function listarItensDisponiveis(req, res) {
             cp.DESCRICAO,
             cp.TIPO,
             ISNULL(cp.CURVA_A_B_C, 'C') AS CURVA_A_B_C,
-            ISNULL(k.SALDO, 0) AS SALDO
+            ISNULL(k.SALDO, 0) AS SALDO,
+            ISNULL(k.SALDO_PICKING, 0) AS SALDO_PICKING
         FROM [dbo].[CAD_PROD] cp WITH (NOLOCK)
         LEFT JOIN (
-            SELECT CODIGO, SUM(SALDO) AS SALDO
+            SELECT
+                CODIGO,
+                SUM(SALDO) AS SALDO,
+                SUM(CASE
+                    WHEN UPPER(LEFT(LTRIM(ISNULL(ENDERECO, '')), 1)) = 'P' THEN SALDO
+                    ELSE 0
+                END) AS SALDO_PICKING
             FROM [dbo].[KARDEX_LOTE] WITH (NOLOCK)
             WHERE D_E_L_E_T_ <> '*'
               AND KARDEX = ${anoEstoque}
@@ -104,13 +111,17 @@ async function listarItensDisponiveis(req, res) {
             TIPO: row.TIPO || "",
             CURVA_A_B_C: row.CURVA_A_B_C || "C",
             SALDO: Number(row.SALDO) || 0,
+            SALDO_PICKING: Number(row.SALDO_PICKING) || 0,
         })),
     });
 }
 
-async function saldosPorCodigo(pool, codigos) {
+async function saldosPorCodigo(pool, codigos, soPicking) {
     const anoEstoque = await anoKardex(pool);
     const mapa = new Map();
+    const filtroPicking = soPicking
+        ? "AND UPPER(LEFT(LTRIM(ISNULL(ENDERECO, '')), 1)) = 'P'"
+        : "";
     for (let i = 0; i < codigos.length; i += 400) {
         const fatia = codigos.slice(i, i + 400);
         const pedido = pool.request();
@@ -124,6 +135,7 @@ async function saldosPorCodigo(pool, codigos) {
             WHERE D_E_L_E_T_ <> '*'
               AND KARDEX = ${anoEstoque}
               AND CODIGO IN (${params.join(", ")})
+              ${filtroPicking}
             GROUP BY CODIGO
         `);
         for (const row of result.recordset || []) {
@@ -146,8 +158,8 @@ function agruparItens(itens) {
     return [...mapa.values()];
 }
 
-async function validarSaldoItens(pool, itens) {
-    const saldos = await saldosPorCodigo(pool, itens.map((item) => item.CODIGO));
+async function validarSaldoItens(pool, itens, soPicking) {
+    const saldos = await saldosPorCodigo(pool, itens.map((item) => item.CODIGO), soPicking);
     const erros = [];
     for (const item of itens) {
         const disponivel = saldos.get(item.CODIGO.toUpperCase()) || 0;
@@ -375,6 +387,7 @@ async function baixarSaldoRequisicao(transaction, { idReq, usuario, itens, ano }
             WHERE e.D_E_L_E_T_ <> '*'
               AND e.KARDEX = ${ano}
               AND e.SALDO > 0
+              AND UPPER(LEFT(LTRIM(ISNULL(e.ENDERECO, '')), 1)) = 'P'
               AND e.CODIGO IN (
                 SELECT codigo FROM OPENJSON(@ITENS) WITH (codigo varchar(30) '$.codigo')
               );
@@ -457,7 +470,7 @@ async function baixarSaldoRequisicao(transaction, { idReq, usuario, itens, ano }
         `código ${linha.CODIGO}: pedido ${linha.PEDIDO}, disponível ${linha.BAIXADO}`
     ).join("; ");
     const extra = faltas.length > 8 ? ` e mais ${faltas.length - 8}` : "";
-    throw erroBaixa(`Não deu para baixar o saldo (${amostra}${extra}). Nada foi gravado.`);
+    throw erroBaixa(`A baixa sai só do picking, o endereço que começa com P. Não deu para baixar (${amostra}${extra}). A estante não foi mexida. Nada foi gravado.`);
 }
 
 async function estornarBaixaRequisicao(transaction, { idReq, usuario }) {
@@ -577,10 +590,12 @@ async function handlePost(req, res) {
                 message: "Nenhum item válido. Informe o código e uma quantidade maior que zero."
             });
         }
-        const errosSaldo = await validarSaldoItens(pool, itens);
+        const errosSaldo = await validarSaldoItens(pool, itens, baixaEstoque);
         if (errosSaldo.length) {
             return res.status(400).json({
-                message: "A quantidade passa do saldo disponível.",
+                message: baixaEstoque
+                    ? "A quantidade passa do saldo do picking (endereço que começa com P). A estante não entra nessa baixa."
+                    : "A quantidade passa do saldo disponível.",
                 erros: errosSaldo,
             });
         }

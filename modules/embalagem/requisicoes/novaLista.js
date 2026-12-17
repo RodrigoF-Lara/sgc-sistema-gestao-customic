@@ -94,6 +94,8 @@
                 const ja = pedido.get(chave(item.CODIGO));
                 const curva = item.CURVA_A_B_C || "C";
                 const curvaClass = curva === "A" ? "curva-a" : curva === "B" ? "curva-b" : "curva-c";
+                const teto = tetoItem(item);
+                const picking = Number(item.SALDO_PICKING) || 0;
                 return `<tr class="${ja ? "req-ja" : ""}">
                     <td>${indice + 1}</td>
                     <td><strong>${escapar(item.CODIGO)}</strong></td>
@@ -101,11 +103,12 @@
                     <td><span class="badge" style="background:#6c757d">${escapar(item.TIPO || "N/A")}</span></td>
                     <td><span class="badge ${curvaClass}">${escapar(curva)}</span></td>
                     <td><strong>${fmt(item.SALDO)}</strong></td>
-                    <td><input class="req-qtd" type="number" min="0" max="${Number(item.SALDO)}" step="any" value="${ja ? ja.quantidade : escapar(rascunhoQtd.get(chave(item.CODIGO)) || "")}" data-qtd="${escapar(item.CODIGO)}" /></td>
+                    <td title="Endereço que começa com P"><strong style="${baixaMarcada() ? "color:#e65100" : ""}">${fmt(picking)}</strong></td>
+                    <td><input class="req-qtd" type="number" min="0" max="${teto}" step="any" value="${ja ? ja.quantidade : escapar(rascunhoQtd.get(chave(item.CODIGO)) || "")}" data-qtd="${escapar(item.CODIGO)}" /></td>
                     <td><button type="button" class="btn-incluir" data-incluir="${escapar(item.CODIGO)}">${ja ? "Atualizar" : "Incluir"}</button></td>
                 </tr>`;
             }).join("")
-            : '<tr><td colspan="8" class="req-vazio">Nenhum produto com esse filtro.</td></tr>';
+            : '<tr><td colspan="9" class="req-vazio">Nenhum produto com esse filtro.</td></tr>';
         box.innerHTML = aviso + `<div class="req-scroll"><table>
             <thead><tr>
                 <th>#</th>
@@ -114,6 +117,7 @@
                 ${caixaColuna("tipo", "Tipo")}
                 ${caixaColuna("curva", "Curva")}
                 ${caixaColuna("saldo", "Saldo")}
+                <th title="Endereço que começa com P">Picking</th>
                 <th>Quantidade</th><th></th>
             </tr></thead><tbody>
             ${corpo}
@@ -139,16 +143,20 @@
             box.innerHTML = '<p class="req-vazio">Nenhum item incluído ainda.</p>';
             return;
         }
+        const noPicking = baixaMarcada();
         box.innerHTML = `<div class="req-scroll"><table>
-            <thead><tr><th>Código</th><th>Descrição</th><th>Disponível</th><th>Quantidade</th><th></th></tr></thead>
+            <thead><tr><th>Código</th><th>Descrição</th><th>${noPicking ? "No picking" : "Disponível"}</th><th>Quantidade</th><th></th></tr></thead>
             <tbody>
-            ${itens.map((item) => `<tr>
+            ${itens.map((item) => {
+                const limite = noPicking ? (Number(item.saldoPicking) || 0) : item.saldo;
+                return `<tr>
                 <td><strong>${escapar(item.codigo)}</strong></td>
                 <td>${escapar(item.descricao)}</td>
-                <td>${fmt(item.saldo)}</td>
-                <td><input class="req-qtd" type="number" min="0" max="${item.saldo}" step="any" value="${item.quantidade}" data-editar="${escapar(item.codigo)}" /></td>
+                <td>${fmt(limite)}</td>
+                <td><input class="req-qtd" type="number" min="0" max="${limite}" step="any" value="${item.quantidade}" data-editar="${escapar(item.codigo)}" /></td>
                 <td><button type="button" class="btn-incluir perigo" data-excluir="${escapar(item.codigo)}">Excluir</button></td>
-            </tr>`).join("")}
+            </tr>`;
+            }).join("")}
             </tbody></table></div>`;
     }
 
@@ -157,22 +165,35 @@
         return [...document.querySelectorAll("[data-qtd]")].find((input) => chave(input.dataset.qtd) === alvo);
     }
 
+    function baixaMarcada() {
+        return Boolean(document.getElementById("baixaEstoque")?.checked);
+    }
+
+    function tetoItem(item) {
+        if (baixaMarcada()) return Number(item.SALDO_PICKING != null ? item.SALDO_PICKING : item.saldoPicking) || 0;
+        return Number(item.SALDO != null ? item.SALDO : item.saldo) || 0;
+    }
+
     function incluir(codigo, quantidadeInformada) {
         const item = estoque.find((linha) => chave(linha.CODIGO) === chave(codigo));
         if (!item) return;
         const qtd = quantidadeInformada != null ? quantidadeInformada : numero(campoQuantidade(item.CODIGO)?.value);
+        const teto = tetoItem(item);
         if (!(qtd > 0)) {
             avisar("Informe a quantidade do código " + item.CODIGO + ".", "erro");
             return;
         }
-        if (qtd > Number(item.SALDO) + 0.0000001) {
-            avisar("Código " + item.CODIGO + ": o máximo é o saldo disponível (" + fmt(item.SALDO) + ").", "erro");
+        if (qtd > teto + 0.0000001) {
+            avisar(baixaMarcada()
+                ? "Código " + item.CODIGO + ": no picking (endereço que começa com P) há " + fmt(teto) + ". A estante não entra na baixa."
+                : "Código " + item.CODIGO + ": o máximo é o saldo disponível (" + fmt(item.SALDO) + ").", "erro");
             return;
         }
         pedido.set(chave(item.CODIGO), {
             codigo: String(item.CODIGO).trim(),
             descricao: item.DESCRICAO || "",
             saldo: Number(item.SALDO) || 0,
+            saldoPicking: Number(item.SALDO_PICKING) || 0,
             quantidade: qtd,
         });
         avisar(pedido.size + " item(ns) na requisição.", "info");
@@ -214,9 +235,12 @@
         const atual = pedido.get(chave(input.dataset.editar));
         if (!atual) return;
         const qtd = numero(input.value);
-        if (!(qtd > 0) || qtd > atual.saldo + 0.0000001) {
+        const teto = baixaMarcada() ? (Number(atual.saldoPicking) || 0) : atual.saldo;
+        if (!(qtd > 0) || qtd > teto + 0.0000001) {
             input.value = atual.quantidade;
-            avisar("Código " + atual.codigo + ": a quantidade fica maior que zero e até o saldo disponível (" + fmt(atual.saldo) + ").", "erro");
+            avisar(baixaMarcada()
+                ? "Código " + atual.codigo + ": no picking (endereço que começa com P) há " + fmt(teto) + "."
+                : "Código " + atual.codigo + ": a quantidade fica maior que zero e até o saldo disponível (" + fmt(atual.saldo) + ").", "erro");
             return;
         }
         atual.quantidade = qtd;
@@ -291,8 +315,13 @@
     window.SGCItensRequisicao = function () {
         if (!pedido.size) return { erro: "Inclua ao menos um item na requisição.", itens: [] };
         for (const item of pedido.values()) {
-            if (!(item.quantidade > 0) || item.quantidade > item.saldo + 0.0000001) {
-                return { erro: "Código " + item.codigo + ": a quantidade passa do saldo disponível (" + fmt(item.saldo) + ")." };
+            const teto = baixaMarcada() ? (Number(item.saldoPicking) || 0) : item.saldo;
+            if (!(item.quantidade > 0) || item.quantidade > teto + 0.0000001) {
+                return {
+                    erro: baixaMarcada()
+                        ? "Código " + item.codigo + ": a quantidade passa do picking (endereço que começa com P, " + fmt(teto) + "). A estante não entra."
+                        : "Código " + item.codigo + ": a quantidade passa do saldo disponível (" + fmt(item.saldo) + ")."
+                };
             }
         }
         return {
@@ -310,6 +339,23 @@
         renderDisponivel();
         avisar("Requisição gerada. A lista de itens foi esvaziada.", "info");
     };
+
+    const caixaBaixa = document.getElementById("baixaEstoque");
+    if (caixaBaixa) {
+        caixaBaixa.addEventListener("change", () => {
+            renderDisponivel();
+            renderPedido();
+            if (!baixaMarcada()) {
+                avisar(pedido.size ? pedido.size + " item(ns) na requisição." : "", "info");
+                return;
+            }
+            const estoura = [...pedido.values()].filter((item) => item.quantidade > (Number(item.saldoPicking) || 0) + 0.0000001);
+            avisar(estoura.length
+                ? "A baixa sai do endereço que começa com P. Ajuste a quantidade: " + estoura.map((item) => item.codigo).join(", ") + "."
+                : "Baixa de estoque: a quantidade sai só do picking, o endereço que começa com P.",
+                estoura.length ? "erro" : "info");
+        });
+    }
 
     renderDisponivel();
     renderPedido();

@@ -150,7 +150,7 @@ if (!csvForm) {
         if (baixaEstoque) {
             clearInterval(animInterval);
             aguardeAnimacao.style.display = "none";
-            const segue = window.confirm("BAIXA DE ESTOQUE está marcada. A quantidade sai do saldo agora, pelos lotes mais antigos. Gerar a requisição?");
+            const segue = window.confirm("BAIXA DE ESTOQUE está marcada. A quantidade sai só do picking, o endereço que começa com P. A estante não entra. Gerar a requisição?");
             if (!segue) {
                 statusElem.style.color = "#222";
                 statusElem.textContent = "Geração cancelada. O estoque não foi alterado.";
