@@ -391,18 +391,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     rows.forEach((row) => {
       const entrada = isEntrada(row);
       const saida = isSaida(row);
-      const ehRetorno = String(row.MOTIVO || "").trim().toUpperCase() === "RETORNO";
+      const motivo = String(row.MOTIVO || "").trim().toUpperCase();
+      const ehRetorno = motivo === "RETORNO";
+      const ehEstorno = motivo.startsWith("ESTORNO");
+      const ehRequisicao = motivo === "REQUISICAO";
       const saldoBruto = Number(row.SALDO_APOS);
       const saldoApos = Number.isFinite(saldoBruto) ? Math.round(saldoBruto * 1000) / 1000 : NaN;
       const saldoAposOk = row.ID_TB_RESUMO && Number.isFinite(saldoApos) && saldoApos >= 0;
       const opLabel = entrada ? "ENTRADA" : (saida ? "SAÍDA" : (row.OPERACAO || "-"));
       const marcaRetorno = ehRetorno
         ? '<div style="font-size:11px;font-weight:700;color:#e65100;">retorno</div>'
-        : "";
+        : (ehEstorno
+          ? '<div style="font-size:11px;font-weight:700;color:#1565c0;">estorno</div>'
+          : (ehRequisicao
+            ? '<div style="font-size:11px;font-weight:700;color:#e65100;">requisição</div>'
+            : ""));
       const restam = saida && saldoAposOk
         ? `<div style="font-size:11px;color:#555;font-weight:600;">restam ${numeroFormatado(saldoApos)}</div>`
         : "";
-      const reimprimir = entrada
+      const reimprimir = entrada && !ehEstorno
         ? `<button class="btn-reimprimir" title="Reimprimir Etiqueta"><i class="fa-solid fa-print"></i></button>`
         : (ehRetorno && saldoAposOk && saldoApos > 0
           ? `<button class="btn-reimprimir" title="Reimprimir a etiqueta de retorno, com a quantidade que restou"><i class="fa-solid fa-print"></i></button>`

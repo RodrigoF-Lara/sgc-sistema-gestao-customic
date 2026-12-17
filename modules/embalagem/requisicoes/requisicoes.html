@@ -141,9 +141,27 @@
         .nova-req-actions {
             display: flex;
             justify-content: flex-end;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
             padding-top: 8px;
             border-top: 1px solid #eef0f3;
         }
+        .baixa-estoque {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+            margin-right: auto;
+            max-width: 560px;
+            background: #fff8e1;
+            border: 1px solid #ffcc80;
+            border-radius: 8px;
+            padding: 10px 12px;
+            text-align: left;
+        }
+        .baixa-estoque input { width: 18px; height: 18px; margin-top: 2px; flex: 0 0 auto; }
+        .baixa-estoque strong { color: #e65100; }
+        .baixa-estoque small { display: block; color: #6d4c41; font-weight: 500; margin-top: 2px; }
         .btn-gerar {
             display: inline-flex;
             align-items: center;
@@ -235,6 +253,13 @@
                         </div>
 
                         <div class="nova-req-actions">
+                            <label class="baixa-estoque" for="baixaEstoque">
+                                <input type="checkbox" id="baixaEstoque" />
+                                <span>
+                                    <strong>BAIXA DE ESTOQUE</strong>
+                                    <small>Para pedidos de picking. Ao gerar, a quantidade sai do saldo, começando pelos lotes mais antigos. Sem esta marca, a requisição não mexe no estoque.</small>
+                                </span>
+                            </label>
                             <button type="submit" class="btn-destaque btn-gerar" id="btnGerarReq">
                                 <i class="fa-solid fa-paper-plane"></i> Gerar Requisição
                             </button>

@@ -373,7 +373,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const statusClass = status ? status.replace(/\s/g, '-').toLowerCase() : 'pendente';
                     return `
                     <tr>
-                        <td>${req.ID_REQ || '-'}</td>
+                        <td>${req.ID_REQ || '-'}${req.BAIXA_ESTOQUE === true || req.BAIXA_ESTOQUE === 1 ? '<div style="font-size:11px;font-weight:700;color:#e65100;">baixa de estoque</div>' : ''}</td>
                         <td>${formatarData(req.DT_REQUISICAO)}</td>
                         <td>${req.SOLICITANTE || '-'}</td>
                         <td><span class="prioridade-badge prioridade-${prioridade.toLowerCase()}">${prioridade}</span></td>
@@ -417,7 +417,11 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const confirmado = confirm(`Confirma excluir a requisição #${idReq}? Esta ação remove cabeçalho e itens.`);
+        const atual = todasRequisicoes.find((req) => Number(req.ID_REQ) === Number(idReq));
+        const teveBaixa = atual && (atual.BAIXA_ESTOQUE === true || atual.BAIXA_ESTOQUE === 1);
+        const confirmado = confirm(teveBaixa
+            ? `A requisição #${idReq} deu baixa no estoque. Excluir devolve esse saldo. Confirma?`
+            : `Confirma excluir a requisição #${idReq}? Esta ação remove cabeçalho e itens.`);
         if (!confirmado) return;
 
         try {

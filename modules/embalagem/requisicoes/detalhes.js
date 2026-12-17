@@ -254,6 +254,7 @@ document.addEventListener('DOMContentLoaded', async function() {
                     <div class="detalhe-header-badges">
                         <span class="prioridade-badge prioridade-${prioridade.toLowerCase()}"><i class="fa-solid fa-flag"></i> ${prioridade}</span>
                         <span class="status-badge status-${status.replace(/\s/g, '-').toLowerCase()}"><i class="fa-solid fa-circle-check"></i> ${status}</span>
+                        ${header.BAIXA_ESTOQUE === true || header.BAIXA_ESTOQUE === 1 ? '<span class="status-badge" style="background:#fff3e0;color:#e65100;"><i class="fa-solid fa-box-open"></i> Baixa de estoque</span>' : ''}
                     </div>
                 </div>
                 <div class="detalhe-header-grid">
@@ -489,6 +490,7 @@ document.addEventListener('DOMContentLoaded', async function() {
                 ['Lead Time', data.header.DT_CONCLUSAO ? formatarLeadTime(calcularLeadTimeMs(data.header)) : `Em aberto: ${formatarLeadTime(calcularLeadTimeMs(data.header))}`],
                 ['Prioridade', (data.header.PRIORIDADE || 'NORMAL').trim()],
                 ['Status', (data.header.STATUS || 'PENDENTE').trim()],
+                ['Baixa de estoque', (data.header.BAIXA_ESTOQUE === true || data.header.BAIXA_ESTOQUE === 1) ? 'Sim' : 'Não'],
                 [],
                 ['Item', 'Código', 'Descrição', 'Endereços (com saldo)', 'QNT REQ', 'QNT PAGA', 'Saldo', 'Status']
             ];

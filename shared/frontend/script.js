@@ -120,7 +120,7 @@ if (!csvForm) {
     statusElem.dataset.fase = pelaTela ? "Validando itens" : "Validando CSV";
     statusElem.textContent = statusElem.dataset.fase;
     let dots = 0;
-    const animInterval = setInterval(() => {
+    let animInterval = setInterval(() => {
         dots = (dots + 1) % 4;
         statusElem.textContent = (statusElem.dataset.fase || "Enviando") + ".".repeat(dots);
     }, 500);
@@ -145,8 +145,26 @@ if (!csvForm) {
                 : "Nenhum item válido no arquivo. Use as colunas CODIGO e QNT_REQ (separador ; ou ,).");
         }
 
-        statusElem.dataset.fase = "Enviando";
-        statusElem.textContent = "Enviando";
+        const caixaBaixa = document.getElementById("baixaEstoque");
+        const baixaEstoque = Boolean(caixaBaixa && caixaBaixa.checked);
+        if (baixaEstoque) {
+            clearInterval(animInterval);
+            aguardeAnimacao.style.display = "none";
+            const segue = window.confirm("BAIXA DE ESTOQUE está marcada. A quantidade sai do saldo agora, pelos lotes mais antigos. Gerar a requisição?");
+            if (!segue) {
+                statusElem.style.color = "#222";
+                statusElem.textContent = "Geração cancelada. O estoque não foi alterado.";
+                return;
+            }
+            aguardeAnimacao.style.display = "block";
+            animInterval = setInterval(() => {
+                dots = (dots + 1) % 4;
+                statusElem.textContent = (statusElem.dataset.fase || "Enviando") + ".".repeat(dots);
+            }, 500);
+        }
+
+        statusElem.dataset.fase = baixaEstoque ? "Baixando o saldo" : "Enviando";
+        statusElem.textContent = statusElem.dataset.fase;
 
         const response = await fetch("/api/embalagem/requisicao", {
             method: "POST",
@@ -156,6 +174,7 @@ if (!csvForm) {
                 dtNecessidade,
                 prioridade,
                 solicitante: userName,
+                baixaEstoque,
                 data: itens,
             }),
         });
@@ -178,7 +197,7 @@ if (!csvForm) {
             SGCNotifications.add(
                 "requisicao-criada",
                 `Requisição #${idReq} criada com ${itens.length} item(ns)`,
-                `Solicitante: ${userName} | Prioridade: ${prioridade}`,
+                `Solicitante: ${userName} | Prioridade: ${prioridade}${baixaEstoque ? " | Baixa de estoque" : ""}`,
                 `/modules/embalagem/requisicoes/detalhes.html?id=${idReq}`
             );
         }
@@ -204,6 +223,7 @@ if (!csvForm) {
         }
         if (resumoContainer) resumoContainer.style.display = "block";
         if (typeof window.SGCLimparItensRequisicao === "function") window.SGCLimparItensRequisicao();
+        if (caixaBaixa) caixaBaixa.checked = false;
     } catch (error) {
         clearInterval(animInterval);
         console.error(error);

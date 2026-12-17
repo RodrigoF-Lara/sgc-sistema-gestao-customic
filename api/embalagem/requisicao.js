@@ -180,6 +180,7 @@ async function handleGet(req, res) {
 
     const { id, idReqItemLog, idReqLog } = req.query;
     const pool = await getConnection();
+    await garantirColunaBaixaEstoque(pool);
     const anoEstoque = await anoKardex(pool);
     if (id) {
         const headerResult = await pool.request().input('idReq', sql.Int, id).query("SELECT * FROM [dbo].[TB_REQUISICOES] WHERE ID_REQ = @idReq");
@@ -237,6 +238,7 @@ async function handleGet(req, res) {
                 H.STATUS,
                 H.PRIORIDADE,
                 H.SOLICITANTE,
+                H.BAIXA_ESTOQUE,
                 ISNULL(IT.TOTAL_ITENS, 0) AS TOTAL_ITENS,
                 IT.CODIGOS
             FROM [dbo].[TB_REQUISICOES] H
@@ -313,7 +315,210 @@ async function inserirItensRequisicao(makeRequest, idReq, itens) {
     }
 }
 
-async function criarCabecalhoRequisicao(executor, { solicitante, dtNecessidade, prioridade }) {
+let colunaBaixaPronta = false;
+
+async function garantirColunaBaixaEstoque(pool) {
+    if (colunaBaixaPronta) return;
+    try {
+        await pool.request().query(`
+            IF COL_LENGTH(N'dbo.TB_REQUISICOES', N'BAIXA_ESTOQUE') IS NULL
+                ALTER TABLE dbo.TB_REQUISICOES ADD BAIXA_ESTOQUE BIT NOT NULL
+                    CONSTRAINT DF_TB_REQ_BAIXA_ESTOQUE DEFAULT (0);
+        `);
+        colunaBaixaPronta = true;
+    } catch (err) {
+        const check = await pool.request().query(`SELECT COL_LENGTH(N'dbo.TB_REQUISICOES', N'BAIXA_ESTOQUE') AS C`);
+        if (check.recordset[0] && check.recordset[0].C != null) {
+            colunaBaixaPronta = true;
+            return;
+        }
+        throw err;
+    }
+}
+
+function erroBaixa(mensagem) {
+    const erro = new Error(mensagem);
+    erro.baixaEstoque = true;
+    return erro;
+}
+
+async function baixarSaldoRequisicao(transaction, { idReq, usuario, itens, ano }) {
+    const payload = JSON.stringify(itens.map((item) => ({
+        codigo: String(item.CODIGO || "").trim(),
+        qnt: Number(item.QNT_REQ) || 0,
+    })));
+    const agora = obterDataHoraSaoPaulo();
+    const pedido = new sql.Request(transaction);
+    pedido.timeout = 50000;
+    const result = await pedido
+        .input("ITENS", sql.NVarChar(sql.MAX), payload)
+        .input("USUARIO", sql.VarChar, usuario)
+        .input("DT", sql.Date, agora.dataISO)
+        .input("HR", sql.VarChar, agora.horaLocal)
+        .input("OBS", sql.VarChar, `REQ ${idReq}`)
+        .query(`
+            SET NOCOUNT ON;
+
+            DECLARE @lotes TABLE (
+                ID INT NOT NULL,
+                CODIGO VARCHAR(10) NULL,
+                SALDO FLOAT NULL,
+                QNT FLOAT NULL,
+                ENDERECO VARCHAR(200) NULL,
+                ARMAZEM VARCHAR(40) NULL,
+                DT DATE NULL
+            );
+
+            INSERT INTO @lotes (ID, CODIGO, SALDO, QNT, ENDERECO, ARMAZEM, DT)
+            SELECT e.ID, e.CODIGO, e.SALDO, e.QNT, e.ENDERECO, e.ARMAZEM, e.DT
+            FROM [dbo].[KARDEX_LOTE] e WITH (UPDLOCK, HOLDLOCK)
+            WHERE e.D_E_L_E_T_ <> '*'
+              AND e.KARDEX = ${ano}
+              AND e.SALDO > 0
+              AND e.CODIGO IN (
+                SELECT codigo FROM OPENJSON(@ITENS) WITH (codigo varchar(30) '$.codigo')
+              );
+
+            DECLARE @aloca TABLE (ID INT NOT NULL PRIMARY KEY, TIRA FLOAT NOT NULL);
+
+            ;WITH ordenado AS (
+                SELECT
+                    ID,
+                    CODIGO,
+                    SALDO,
+                    SUM(SALDO) OVER (
+                        PARTITION BY CODIGO
+                        ORDER BY DT, ID
+                        ROWS UNBOUNDED PRECEDING
+                    ) AS ACUM
+                FROM @lotes
+            ),
+            pedido AS (
+                SELECT codigo, qnt
+                FROM OPENJSON(@ITENS) WITH (codigo varchar(30) '$.codigo', qnt float '$.qnt')
+            )
+            INSERT INTO @aloca (ID, TIRA)
+            SELECT
+                o.ID,
+                ROUND(CASE
+                    WHEN o.ACUM - o.SALDO >= p.qnt THEN 0
+                    WHEN o.ACUM <= p.qnt THEN o.SALDO
+                    ELSE p.qnt - (o.ACUM - o.SALDO)
+                END, 3)
+            FROM ordenado o
+            INNER JOIN pedido p ON p.codigo = o.CODIGO
+            WHERE ROUND(CASE
+                    WHEN o.ACUM - o.SALDO >= p.qnt THEN 0
+                    WHEN o.ACUM <= p.qnt THEN o.SALDO
+                    ELSE p.qnt - (o.ACUM - o.SALDO)
+                END, 3) > 0;
+
+            DECLARE @mov TABLE (
+                ID INT,
+                CODIGO VARCHAR(10),
+                ENDERECO VARCHAR(200),
+                ARMAZEM VARCHAR(40),
+                QNT FLOAT,
+                TIRA FLOAT
+            );
+
+            UPDATE e
+            SET [QNT_SAIDA] = ISNULL(e.[QNT_SAIDA], 0) + a.TIRA,
+                [USUARIO_SAIDA] = @USUARIO,
+                [DT_SAIDA] = @DT,
+                [HR_SAIDA] = @HR
+            OUTPUT inserted.ID, inserted.CODIGO, inserted.ENDERECO, inserted.ARMAZEM, inserted.QNT,
+                   inserted.QNT_SAIDA - ISNULL(deleted.QNT_SAIDA, 0)
+            INTO @mov (ID, CODIGO, ENDERECO, ARMAZEM, QNT, TIRA)
+            FROM [dbo].[KARDEX_LOTE] e
+            INNER JOIN @aloca a ON a.ID = e.ID
+            WHERE e.KARDEX = ${ano};
+
+            INSERT INTO [dbo].[KARDEX_MOVIMENTO]
+                ([D_E_L_E_T_],[APLICATIVO],[ID_TB_RESUMO],[CODIGO],[ENDERECO],[ARMAZEM],[QNT],[OPERACAO],[USUARIO],[DT],[HR],[MOTIVO],[OBS],[KARDEX],[CAIXA])
+            SELECT
+                '', 'SGC-WEB', m.ID, m.CODIGO, ISNULL(m.ENDERECO, ''), ISNULL(m.ARMAZEM, ''),
+                -m.TIRA, N'SAÍDA', @USUARIO, @DT, @HR, 'REQUISICAO', @OBS, ${ano}, m.QNT
+            FROM @mov m
+            WHERE m.TIRA > 0;
+
+            SELECT p.codigo AS CODIGO, p.qnt AS PEDIDO, ISNULL(b.BAIXADO, 0) AS BAIXADO
+            FROM OPENJSON(@ITENS) WITH (codigo varchar(30) '$.codigo', qnt float '$.qnt') p
+            LEFT JOIN (
+                SELECT CODIGO, SUM(TIRA) AS BAIXADO FROM @mov GROUP BY CODIGO
+            ) b ON b.CODIGO = p.codigo
+            WHERE ROUND(ISNULL(b.BAIXADO, 0), 3) + 0.0005 < ROUND(p.qnt, 3);
+        `);
+
+    const conjuntos = result.recordsets && result.recordsets.length ? result.recordsets : [result.recordset || []];
+    const faltas = conjuntos[conjuntos.length - 1] || [];
+    if (!faltas.length) return;
+    const amostra = faltas.slice(0, 8).map((linha) =>
+        `código ${linha.CODIGO}: pedido ${linha.PEDIDO}, disponível ${linha.BAIXADO}`
+    ).join("; ");
+    const extra = faltas.length > 8 ? ` e mais ${faltas.length - 8}` : "";
+    throw erroBaixa(`Não deu para baixar o saldo (${amostra}${extra}). Nada foi gravado.`);
+}
+
+async function estornarBaixaRequisicao(transaction, { idReq, usuario }) {
+    const agora = obterDataHoraSaoPaulo();
+    const pedido = new sql.Request(transaction);
+    pedido.timeout = 50000;
+    await pedido
+        .input("OBS", sql.VarChar, `REQ ${idReq}`)
+        .input("OBS_ESTORNO", sql.VarChar, `Estorno REQ ${idReq}`)
+        .input("USUARIO", sql.VarChar, usuario)
+        .input("DT", sql.Date, agora.dataISO)
+        .input("HR", sql.VarChar, agora.horaLocal)
+        .query(`
+            SET NOCOUNT ON;
+            DECLARE @esperados INT = 0, @atualizados INT = 0;
+
+            SELECT @esperados = COUNT(DISTINCT ID_TB_RESUMO)
+            FROM [dbo].[KARDEX_MOVIMENTO]
+            WHERE MOTIVO = 'REQUISICAO'
+              AND OBS = @OBS
+              AND D_E_L_E_T_ <> '*'
+              AND UPPER(OPERACAO) COLLATE Latin1_General_CI_AI = 'SAIDA';
+
+            IF @esperados > 0
+            BEGIN
+                UPDATE e
+                SET [QNT_SAIDA] = ISNULL(e.[QNT_SAIDA], 0) - m.QTD,
+                    [USUARIO_SAIDA] = @USUARIO,
+                    [DT_SAIDA] = @DT,
+                    [HR_SAIDA] = @HR
+                FROM [dbo].[KARDEX_LOTE] e
+                INNER JOIN (
+                    SELECT ID_TB_RESUMO, SUM(ABS(QNT)) AS QTD
+                    FROM [dbo].[KARDEX_MOVIMENTO]
+                    WHERE MOTIVO = 'REQUISICAO'
+                      AND OBS = @OBS
+                      AND D_E_L_E_T_ <> '*'
+                      AND UPPER(OPERACAO) COLLATE Latin1_General_CI_AI = 'SAIDA'
+                    GROUP BY ID_TB_RESUMO
+                ) m ON m.ID_TB_RESUMO = e.ID
+                WHERE ISNULL(e.[QNT_SAIDA], 0) + 0.001 >= m.QTD;
+
+                SET @atualizados = @@ROWCOUNT;
+                IF @atualizados <> @esperados
+                    THROW 50000, N'Não foi possível devolver o saldo. Algum lote mudou depois da baixa.', 1;
+
+                INSERT INTO [dbo].[KARDEX_MOVIMENTO]
+                    ([D_E_L_E_T_],[APLICATIVO],[ID_TB_RESUMO],[CODIGO],[ENDERECO],[ARMAZEM],[QNT],[OPERACAO],[USUARIO],[DT],[HR],[MOTIVO],[OBS],[KARDEX],[CAIXA])
+                SELECT
+                    '', 'SGC-WEB', m.ID_TB_RESUMO, m.CODIGO, ISNULL(m.ENDERECO, ''), ISNULL(m.ARMAZEM, ''),
+                    ABS(m.QNT), N'ENTRADA', @USUARIO, @DT, @HR, 'ESTORNO REQ', @OBS_ESTORNO, m.KARDEX, m.CAIXA
+                FROM [dbo].[KARDEX_MOVIMENTO] m
+                WHERE m.MOTIVO = 'REQUISICAO'
+                  AND m.OBS = @OBS
+                  AND m.D_E_L_E_T_ <> '*'
+                  AND UPPER(m.OPERACAO) COLLATE Latin1_General_CI_AI = 'SAIDA';
+            END
+        `);
+}
+
+async function criarCabecalhoRequisicao(executor, { solicitante, dtNecessidade, prioridade, baixaEstoque }) {
     const agoraSP = obterDataHoraSaoPaulo();
     const result = await executor
         .input("SOLICITANTE", sql.NVarChar, solicitante)
@@ -322,12 +527,13 @@ async function criarCabecalhoRequisicao(executor, { solicitante, dtNecessidade, 
         .input("STATUS", sql.NVarChar, "Pendente")
         .input("DT_NECESSIDADE", sql.Date, dtNecessidade)
         .input("PRIORIDADE", sql.NVarChar, prioridade)
+        .input("BAIXA_ESTOQUE", sql.Bit, baixaEstoque ? 1 : 0)
         .query(`
             INSERT INTO [dbo].[TB_REQUISICOES]
-                (SOLICITANTE, DT_REQUISICAO, HR_REQUSICAO, STATUS, DT_NECESSIDADE, PRIORIDADE)
+                (SOLICITANTE, DT_REQUISICAO, HR_REQUSICAO, STATUS, DT_NECESSIDADE, PRIORIDADE, BAIXA_ESTOQUE)
             OUTPUT INSERTED.ID_REQ
             VALUES
-                (@SOLICITANTE, @DT_REQUISICAO, @HR_REQUSICAO, @STATUS, @DT_NECESSIDADE, @PRIORIDADE);
+                (@SOLICITANTE, @DT_REQUISICAO, @HR_REQUSICAO, @STATUS, @DT_NECESSIDADE, @PRIORIDADE, @BAIXA_ESTOQUE);
         `);
     return result.recordset[0].ID_REQ;
 }
@@ -361,6 +567,7 @@ async function handlePost(req, res) {
 
     if (action === "createWithItems") {
         const { dtNecessidade, prioridade, solicitante, data } = req.body;
+        const baixaEstoque = req.body.baixaEstoque === true;
         if (!dtNecessidade || !prioridade || !solicitante) {
             return res.status(400).json({ message: "Informe data de necessidade, prioridade e solicitante." });
         }
@@ -378,6 +585,7 @@ async function handlePost(req, res) {
             });
         }
 
+        await garantirColunaBaixaEstoque(pool);
         const transaction = new sql.Transaction(pool);
         try {
             await transaction.begin();
@@ -385,19 +593,28 @@ async function handlePost(req, res) {
                 solicitante,
                 dtNecessidade,
                 prioridade,
+                baixaEstoque,
             });
             await inserirItensRequisicao(() => new sql.Request(transaction), idReq, itens);
+            if (baixaEstoque) {
+                const ano = await anoKardex(transaction);
+                await baixarSaldoRequisicao(transaction, { idReq, usuario: solicitante, itens, ano });
+            }
             await transaction.commit();
+            const complemento = baixaEstoque ? " O saldo saiu do estoque." : "";
             return res.status(201).json({
                 idReq,
                 totalItens: itens.length,
-                message: `Requisição #${idReq} criada com ${itens.length} item(ns).`
+                baixaEstoque,
+                message: `Requisição #${idReq} criada com ${itens.length} item(ns).${complemento}`
             });
         } catch (err) {
             try { await transaction.rollback(); } catch (_) { /* ignore */ }
             console.error("Erro ao criar requisição com itens:", err);
-            return res.status(500).json({
-                message: "Erro ao criar requisição. Nenhum cabeçalho vazio foi gravado.",
+            return res.status(err.baixaEstoque ? 409 : 500).json({
+                message: err.baixaEstoque
+                    ? err.message
+                    : "Erro ao criar requisição. Nenhum cabeçalho vazio foi gravado.",
                 details: err.message
             });
         }
@@ -408,10 +625,12 @@ async function handlePost(req, res) {
         if (!dtNecessidade || !prioridade || !solicitante) {
             return res.status(400).json({ message: "Informe data de necessidade, prioridade e solicitante." });
         }
+        await garantirColunaBaixaEstoque(pool);
         const idReq = await criarCabecalhoRequisicao(pool.request(), {
             solicitante,
             dtNecessidade,
             prioridade,
+            baixaEstoque: false,
         });
         return res.status(201).json({ idReq });
     }
@@ -599,6 +818,7 @@ async function handleDelete(req, res) {
     }
 
     const pool = await getConnection();
+    await garantirColunaBaixaEstoque(pool);
     const admin = await usuarioEhAdmin(pool, usuarioCodigo);
     if (!admin) {
         return res.status(403).json({ message: "Apenas usuários ADMIN podem excluir requisições." });
@@ -623,7 +843,7 @@ async function handleDelete(req, res) {
 
         const headerResult = await request
             .input('ID_REQ', sql.Int, idReq)
-            .query("SELECT TOP 1 ID_REQ, SOLICITANTE, STATUS, PRIORIDADE, DT_REQUISICAO, HR_REQUSICAO, DT_NECESSIDADE, DT_CONCLUSAO FROM [dbo].[TB_REQUISICOES] WHERE ID_REQ = @ID_REQ");
+            .query("SELECT TOP 1 ID_REQ, SOLICITANTE, STATUS, PRIORIDADE, DT_REQUISICAO, HR_REQUSICAO, DT_NECESSIDADE, DT_CONCLUSAO, BAIXA_ESTOQUE FROM [dbo].[TB_REQUISICOES] WHERE ID_REQ = @ID_REQ");
 
         if (headerResult.recordset.length === 0) {
             await transaction.rollback();
@@ -631,6 +851,10 @@ async function handleDelete(req, res) {
         }
 
         const header = headerResult.recordset[0];
+        const devolveuSaldo = header.BAIXA_ESTOQUE === true || header.BAIXA_ESTOQUE === 1;
+        if (devolveuSaldo) {
+            await estornarBaixaRequisicao(transaction, { idReq, usuario });
+        }
 
         const itensResult = await new sql.Request(transaction)
             .input('ID_REQ', sql.Int, idReq)
@@ -672,10 +896,20 @@ async function handleDelete(req, res) {
             .query("DELETE FROM [dbo].[TB_REQUISICOES] WHERE ID_REQ = @ID_REQ");
 
         await transaction.commit();
-        return res.status(200).json({ message: `Requisição #${idReq} excluída com sucesso.` });
+        return res.status(200).json({
+            message: devolveuSaldo
+                ? `Requisição #${idReq} excluída. O saldo baixado voltou ao estoque.`
+                : `Requisição #${idReq} excluída com sucesso.`
+        });
     } catch (err) {
-        await transaction.rollback();
+        try { await transaction.rollback(); } catch (_) { /* ignore */ }
         console.error("Erro ao excluir requisição:", err);
+        const texto = String(err.message || "");
+        if (texto.includes("devolver o saldo")) {
+            return res.status(409).json({
+                message: "Não foi possível devolver o saldo. Algum lote mudou depois da baixa. A requisição não foi excluída."
+            });
+        }
         return res.status(500).json({
             message: "Erro interno ao excluir requisição.",
             details: err.message
